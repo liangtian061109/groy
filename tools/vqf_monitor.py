@@ -1,14 +1,8 @@
 #!/usr/bin/env python3
-"""Pure H7 VQF Attitude Monitor (Desktop GUI) for groy (STM32G474).
+"""Pure H7 VQF Attitude Monitor (Polished Desktop GUI) for groy (STM32G474).
 
-Features:
-- Works out of the box on Windows with Python standard library only (tkinter + ctypes Win32 serial).
-  Uses pyserial automatically if installed (also enables Linux/macOS support).
-- Parses the 23-byte binary UART frame (0x5A 0xA5 ... 0x0D 0x0A) AND captures startup ASCII logs.
-- Real-time 3D board attitude visualization (Roll / Pitch / Yaw).
-- Real-time waveform plotting (Roll, Pitch, Yaw / Continuous Yaw) for BMI088 & LSM6DSV16X.
-- Multi-turn yaw error & gyro Z-trim calculator.
-- CSV data logging & built-in Demo simulation mode.
+Zero external dependencies on Windows (Python stdlib: tkinter + Win32 ctypes serial).
+Automatically uses pyserial if installed.
 
 Usage:
     python tools/vqf_monitor.py
@@ -32,7 +26,6 @@ HEADER = b"\x5a\xa5"
 TAIL = b"\x0d\x0a"
 FRAME_LEN = 23
 
-# Channel IDs emitted by groy pure H7 VQF firmware
 CH_PRIMARY = 0
 CH_BMI = 1
 CH_LSM = 2
@@ -40,9 +33,17 @@ CH_LSM = 2
 STATUS_READY = 0x01
 STATUS_REJECTED = 0x02
 
+# Enable crisp HiDPI rendering on Windows
+if sys.platform == "win32":
+    try:
+        import ctypes
+
+        ctypes.windll.shcore.SetProcessDpiAwareness(1)
+    except Exception:
+        pass
 
 # ---------------------------------------------------------------------------
-# Serial abstraction: pyserial if available, else native Win32 kernel32
+# Serial backend: pyserial if available, else Win32 kernel32
 # ---------------------------------------------------------------------------
 try:
     import serial
@@ -74,7 +75,9 @@ def list_serial_ports() -> list[str]:
                         break
         except OSError:
             pass
-        ports.sort(key=lambda s: int(s[3:]) if s.upper().startswith("COM") and s[3:].isdigit() else 999)
+        ports.sort(
+            key=lambda s: int(s[3:]) if s.upper().startswith("COM") and s[3:].isdigit() else 999
+        )
         return ports
     return []
 
@@ -119,13 +122,9 @@ class Win32Serial:
             ]
 
         path = f"\\\\.\\{port}"
-        GENERIC_READ = 0x80000000
-        GENERIC_WRITE = 0x40000000
-        OPEN_EXISTING = 3
         INVALID_HANDLE_VALUE = ctypes.c_void_p(-1).value
-
         self._k32.CreateFileW.restype = ctypes.c_void_p
-        h = self._k32.CreateFileW(path, GENERIC_READ | GENERIC_WRITE, 0, None, OPEN_EXISTING, 0, None)
+        h = self._k32.CreateFileW(path, 0xC0000000, 0, None, 3, 0, None)
         if h == INVALID_HANDLE_VALUE or h is None:
             raise OSError(f"无法打开串口 {port} (Win32 error {ctypes.GetLastError()})")
         self._handle = h
@@ -174,7 +173,7 @@ def open_serial_port(port: str, baud: int):
 
 
 # ---------------------------------------------------------------------------
-# Stream parser (extracts 23-byte binary frames + ASCII text lines)
+# Stream parser (23-byte binary frames + ASCII startup logs)
 # ---------------------------------------------------------------------------
 class StreamParser:
     def __init__(self):
@@ -190,7 +189,6 @@ class StreamParser:
         while True:
             idx = self.buf.find(HEADER)
             if idx < 0:
-                # No header found; flush printable ASCII prefix, keep last byte if 0x5A
                 keep = 1 if (len(self.buf) > 0 and self.buf[-1] == 0x5A) else 0
                 raw = bytes(self.buf[: len(self.buf) - keep])
                 del self.buf[: len(self.buf) - keep]
@@ -234,30 +232,36 @@ class StreamParser:
                 self.ascii_buf.clear()
             elif 0x20 <= b <= 0x7E or b == 0x09:
                 self.ascii_buf.append(b)
-                if len(self.ascii_buf) > 200:
+                if len(self.ascii_buf) > 220:
                     self.ascii_buf.clear()
 
 
 # ---------------------------------------------------------------------------
-# Main Tkinter Application
+# Polished Aerospace-Style Tkinter Application
 # ---------------------------------------------------------------------------
 class VQFMonitorApp:
-    BG = "#0f1117"
-    PANEL = "#171b24"
-    PANEL2 = "#1f2532"
-    BORDER = "#2c3445"
-    FG = "#e6e9f0"
-    DIM = "#8c96a8"
-    BLUE = "#4ea1ff"
-    GREEN = "#3ddc84"
-    AMBER = "#ffb020"
-    RED = "#ff5470"
+    # Refined Obsidian / Slate Palette
+    BG = "#0a0d12"
+    SURFACE = "#111621"
+    SURFACE2 = "#182030"
+    CANVAS_BG = "#070a0f"
+    BORDER = "#232d42"
+    FG = "#eef2f8"
+    MUTED = "#7c8aa3"
+    CYAN = "#38bdf8"
+    EMERALD = "#34d399"
+    AMBER = "#fbbf24"
+    ROSE = "#fb7185"
+    VIOLET = "#a78bfa"
+
+    FONT_UI = "Segoe UI"
+    FONT_MONO = "Consolas"
 
     def __init__(self, root: tk.Tk):
         self.root = root
-        self.root.title("VQF 姿态上位机 — groy (Pure H7 Algorithm)")
-        self.root.geometry("1160x760")
-        self.root.minsize(960, 660)
+        self.root.title("GROY · VQF 姿态监视上位机")
+        self.root.geometry("1260x820")
+        self.root.minsize(1040, 700)
         self.root.configure(bg=self.BG)
 
         self.running = False
@@ -267,212 +271,304 @@ class VQFMonitorApp:
         self.rx_queue: queue.Queue = queue.Queue(maxsize=4096)
         self.parser = StreamParser()
 
-        # Latest state per channel
         self.latest = {
             CH_BMI: {"roll": 0.0, "pitch": 0.0, "yaw": 0.0, "total": 0.0, "status": 0},
             CH_LSM: {"roll": 0.0, "pitch": 0.0, "yaw": 0.0, "total": 0.0, "status": 0},
         }
-        self.history_len = 300
-        self.hist_bmi = {k: collections.deque([0.0] * self.history_len, maxlen=self.history_len) for k in ("roll", "pitch", "yaw", "total")}
-        self.hist_lsm = {k: collections.deque([0.0] * self.history_len, maxlen=self.history_len) for k in ("roll", "pitch", "yaw", "total")}
+        self.history_len = 360
+        self.hist_bmi = {
+            k: collections.deque([0.0] * self.history_len, maxlen=self.history_len)
+            for k in ("roll", "pitch", "yaw", "total")
+        }
+        self.hist_lsm = {
+            k: collections.deque([0.0] * self.history_len, maxlen=self.history_len)
+            for k in ("roll", "pitch", "yaw", "total")
+        }
 
         self.frame_count = 0
         self.fps_frames = 0
         self.last_fps_t = time.monotonic()
         self.fps = 0.0
+        self.hover_x: int | None = None
 
-        # Multi-turn test state
         self.mt_start_bmi: float | None = None
         self.mt_start_lsm: float | None = None
 
-        # CSV recording
         self.csv_file = None
         self.csv_writer = None
         self.rec_start_t = 0.0
 
+        self._setup_styles()
         self._build_ui()
         self._refresh_ports()
         self.root.protocol("WM_DELETE_WINDOW", self._on_close)
-        self.root.after(30, self._ui_tick)
+        self.root.after(25, self._ui_tick)
 
-    def _build_ui(self) -> None:
+    def _setup_styles(self) -> None:
         style = ttk.Style()
         try:
             style.theme_use("clam")
         except Exception:
             pass
-        style.configure("TCombobox", fieldbackground=self.PANEL2, background=self.PANEL2, foreground=self.FG)
+        style.configure(
+            "Dark.TCombobox",
+            fieldbackground=self.SURFACE2,
+            background=self.SURFACE2,
+            foreground=self.FG,
+            arrowcolor=self.CYAN,
+            bordercolor=self.BORDER,
+            lightcolor=self.BORDER,
+            darkcolor=self.BORDER,
+            padding=4,
+        )
+        style.map(
+            "Dark.TCombobox",
+            fieldbackground=[("readonly", self.SURFACE2)],
+            selectbackground=[("readonly", self.SURFACE2)],
+            selectforeground=[("readonly", self.FG)],
+        )
 
-        # ---- Top Bar ----
-        bar = tk.Frame(self.root, bg=self.PANEL, highlightbackground=self.BORDER, highlightthickness=1)
-        bar.pack(fill="x", padx=10, pady=(10, 6))
+    def _build_ui(self) -> None:
+        # ---- Top Header Bar ----
+        header = tk.Frame(self.root, bg=self.SURFACE, highlightbackground=self.BORDER, highlightthickness=1)
+        header.pack(fill="x", padx=14, pady=(12, 8))
 
-        tk.Label(bar, text="VQF 姿态上位机", bg=self.PANEL, fg=self.FG, font=("Segoe UI", 12, "bold")).pack(side="left", padx=(10, 6), pady=7)
-        tk.Label(bar, text="Pure H7 VQF · 23B Binary", bg=self.PANEL, fg=self.DIM, font=("Consolas", 9)).pack(side="left", padx=(0, 12))
+        # Brand badge
+        brand = tk.Frame(header, bg=self.SURFACE)
+        brand.pack(side="left", padx=(14, 16), pady=9)
+        tk.Frame(brand, bg=self.CYAN, width=4, height=28).pack(side="left", padx=(0, 10))
+        btxt = tk.Frame(brand, bg=self.SURFACE)
+        btxt.pack(side="left")
+        tk.Label(btxt, text="GROY · VQF 姿态上位机", bg=self.SURFACE, fg=self.FG, font=(self.FONT_UI, 11, "bold")).pack(anchor="w")
+        tk.Label(btxt, text="Pure H7 VQF  |  BMI088 & LSM6DSV16X  |  23B Binary @ 100Hz", bg=self.SURFACE, fg=self.MUTED, font=(self.FONT_MONO, 8)).pack(anchor="w")
 
-        tk.Label(bar, text="串口:", bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9)).pack(side="left")
+        # Controls
+        ctrl = tk.Frame(header, bg=self.SURFACE)
+        ctrl.pack(side="left", padx=6)
+        tk.Label(ctrl, text="串口", bg=self.SURFACE, fg=self.MUTED, font=(self.FONT_UI, 9)).pack(side="left", padx=(0, 4))
         self.port_var = tk.StringVar()
-        self.port_cb = ttk.Combobox(bar, textvariable=self.port_var, width=10, state="readonly")
-        self.port_cb.pack(side="left", padx=4)
+        self.port_cb = ttk.Combobox(ctrl, textvariable=self.port_var, width=9, state="readonly", style="Dark.TCombobox")
+        self.port_cb.pack(side="left", padx=(0, 4))
+        self._btn(ctrl, "↻", self._refresh_ports, pad=(7, 3)).pack(side="left", padx=(0, 10))
 
-        self._btn(bar, "刷新", self._refresh_ports).pack(side="left", padx=2)
-
-        tk.Label(bar, text="波特率:", bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9)).pack(side="left", padx=(8, 2))
+        tk.Label(ctrl, text="波特率", bg=self.SURFACE, fg=self.MUTED, font=(self.FONT_UI, 9)).pack(side="left", padx=(0, 4))
         self.baud_var = tk.StringVar(value="115200")
-        baud_cb = ttk.Combobox(bar, textvariable=self.baud_var, width=8, values=["115200", "230400", "460800", "921600"], state="readonly")
-        baud_cb.pack(side="left", padx=2)
+        ttk.Combobox(
+            ctrl,
+            textvariable=self.baud_var,
+            width=8,
+            values=["115200", "230400", "460800", "921600"],
+            state="readonly",
+            style="Dark.TCombobox",
+        ).pack(side="left", padx=(0, 10))
 
-        self.btn_connect = self._btn(bar, "连接串口", self._toggle_connect, bg=self.BLUE, fg="#06121f")
-        self.btn_connect.pack(side="left", padx=(8, 4))
+        self.btn_connect = self._btn(ctrl, "连接串口", self._toggle_connect, bg=self.CYAN, fg="#05131f", bold=True)
+        self.btn_connect.pack(side="left", padx=3)
+        self.btn_demo = self._btn(ctrl, "仿真演示", self._toggle_demo)
+        self.btn_demo.pack(side="left", padx=3)
+        self.btn_rec = self._btn(ctrl, "● 录制 CSV", self._toggle_record)
+        self.btn_rec.pack(side="left", padx=3)
 
-        self.btn_demo = self._btn(bar, "仿真演示", self._toggle_demo)
-        self.btn_demo.pack(side="left", padx=4)
+        # Status pills on right
+        right = tk.Frame(header, bg=self.SURFACE)
+        right.pack(side="right", padx=14)
+        self.lbl_state = tk.Label(right, text="● 未连接", bg=self.SURFACE2, fg=self.MUTED, font=(self.FONT_MONO, 9, "bold"), padx=10, pady=4)
+        self.lbl_state.pack(side="right")
+        self.lbl_fps = tk.Label(right, text="0 Hz  |  ERR 0", bg=self.SURFACE, fg=self.MUTED, font=(self.FONT_MONO, 9))
+        self.lbl_fps.pack(side="right", padx=(0, 10))
 
-        self.btn_rec = self._btn(bar, "录制 CSV", self._toggle_record)
-        self.btn_rec.pack(side="left", padx=4)
-
-        self.lbl_state = tk.Label(bar, text="未连接", bg=self.PANEL2, fg=self.DIM, font=("Consolas", 9, "bold"), padx=10, pady=3)
-        self.lbl_state.pack(side="right", padx=10)
-        self.lbl_fps = tk.Label(bar, text="0 Hz | Err 0", bg=self.PANEL, fg=self.DIM, font=("Consolas", 9))
-        self.lbl_fps.pack(side="right", padx=6)
-
-        # ---- Channel Cards ----
+        # ---- Telemetry Cards Row ----
         cards = tk.Frame(self.root, bg=self.BG)
-        cards.pack(fill="x", padx=10, pady=4)
-        cards.columnconfigure(0, weight=1)
-        cards.columnconfigure(1, weight=1)
-        cards.columnconfigure(2, weight=1)
+        cards.pack(fill="x", padx=14, pady=(0, 8))
+        for i in range(3):
+            cards.columnconfigure(i, weight=1, uniform="card")
 
-        self.bmi_labels = self._make_card(cards, 0, "BMI088（主通道 · H7 VQF）", self.GREEN)
-        self.lsm_labels = self._make_card(cards, 1, "LSM6DSV16X（对比通道 · H7 VQF）", self.AMBER)
-        self.diff_labels = self._make_card(cards, 2, "BMI - LSM 实时差值", self.BLUE, is_diff=True)
+        self.bmi_labels = self._make_card(cards, 0, "BMI088", "主通道 · Pure H7 VQF", self.EMERALD)
+        self.lsm_labels = self._make_card(cards, 1, "LSM6DSV16X", "对比通道 · Pure H7 VQF", self.AMBER)
+        self.diff_labels = self._make_card(cards, 2, "BMI − LSM", "双通道实时一致性差值", self.CYAN, is_diff=True)
 
-        # ---- Middle Grid: 3D Cube + Waveform ----
+        # ---- Main Visual Area (Left: 3D Board + Horizon, Right: Waveform) ----
         mid = tk.Frame(self.root, bg=self.BG)
-        mid.pack(fill="both", expand=True, padx=10, pady=4)
-        mid.columnconfigure(0, weight=4)
-        mid.columnconfigure(1, weight=6)
+        mid.pack(fill="both", expand=True, padx=14, pady=(0, 8))
+        mid.columnconfigure(0, weight=46, uniform="mid")
+        mid.columnconfigure(1, weight=54, uniform="mid")
         mid.rowconfigure(0, weight=1)
 
-        # 3D panel
-        p3d = tk.Frame(mid, bg=self.PANEL, highlightbackground=self.BORDER, highlightthickness=1)
-        p3d.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        hdr3d = tk.Frame(p3d, bg=self.PANEL)
-        hdr3d.pack(fill="x", padx=8, pady=(6, 2))
-        tk.Label(hdr3d, text="3D 姿态模型", bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9, "bold")).pack(side="left")
+        # Left Panel: 3D Board + Artificial Horizon
+        left_panel = tk.Frame(mid, bg=self.SURFACE, highlightbackground=self.BORDER, highlightthickness=1)
+        left_panel.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+
+        l_hdr = tk.Frame(left_panel, bg=self.SURFACE)
+        l_hdr.pack(fill="x", padx=12, pady=(8, 4))
+        tk.Label(l_hdr, text="3D 姿态与电子地平仪", bg=self.SURFACE, fg=self.FG, font=(self.FONT_UI, 10, "bold")).pack(side="left")
+        self.view_mode_var = tk.StringVar(value="3D + 地平仪")
+        ttk.Combobox(
+            l_hdr,
+            textvariable=self.view_mode_var,
+            width=12,
+            values=["3D + 地平仪", "仅 3D 模型", "仅地平仪"],
+            state="readonly",
+            style="Dark.TCombobox",
+        ).pack(side="right", padx=(6, 0))
         self.view_ch_var = tk.StringVar(value="BMI088")
-        ttk.Combobox(hdr3d, textvariable=self.view_ch_var, width=11, values=["BMI088", "LSM6DSV16X"], state="readonly").pack(side="right")
+        ttk.Combobox(
+            l_hdr,
+            textvariable=self.view_ch_var,
+            width=11,
+            values=["BMI088", "LSM6DSV16X"],
+            state="readonly",
+            style="Dark.TCombobox",
+        ).pack(side="right")
 
-        self.canvas_3d = tk.Canvas(p3d, bg="#0a0c11", highlightthickness=0)
-        self.canvas_3d.pack(fill="both", expand=True, padx=8, pady=(2, 8))
+        self.canvas_3d = tk.Canvas(left_panel, bg=self.CANVAS_BG, highlightthickness=0)
+        self.canvas_3d.pack(fill="both", expand=True, padx=10, pady=(2, 10))
 
-        # Chart panel
-        pchart = tk.Frame(mid, bg=self.PANEL, highlightbackground=self.BORDER, highlightthickness=1)
-        pchart.grid(row=0, column=1, sticky="nsew")
-        hdrc = tk.Frame(pchart, bg=self.PANEL)
-        hdrc.pack(fill="x", padx=8, pady=(6, 2))
-        tk.Label(hdrc, text="实时波形", bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9, "bold")).pack(side="left")
+        # Right Panel: Waveform
+        right_panel = tk.Frame(mid, bg=self.SURFACE, highlightbackground=self.BORDER, highlightthickness=1)
+        right_panel.grid(row=0, column=1, sticky="nsew")
+
+        r_hdr = tk.Frame(right_panel, bg=self.SURFACE)
+        r_hdr.pack(fill="x", padx=12, pady=(8, 4))
+        tk.Label(r_hdr, text="实时姿态曲线", bg=self.SURFACE, fg=self.FG, font=(self.FONT_UI, 10, "bold")).pack(side="left")
+
+        self._btn(r_hdr, "清屏", self._clear_history, pad=(8, 2)).pack(side="right", padx=(6, 0))
+        self.scale_var = tk.StringVar(value="±180°")
+        ttk.Combobox(
+            r_hdr,
+            textvariable=self.scale_var,
+            width=7,
+            values=["±180°", "±90°", "±30°", "自动"],
+            state="readonly",
+            style="Dark.TCombobox",
+        ).pack(side="right", padx=(6, 0))
         self.plot_mode_var = tk.StringVar(value="RPY (BMI088)")
         ttk.Combobox(
-            hdrc,
+            r_hdr,
             textvariable=self.plot_mode_var,
-            width=18,
+            width=19,
             values=["RPY (BMI088)", "RPY (LSM6DSV16X)", "Yaw 对比 (BMI vs LSM)", "连续偏航 (BMI vs LSM)"],
             state="readonly",
-        ).pack(side="right", padx=4)
-        self._btn(hdrc, "清屏", self._clear_history).pack(side="right")
+            style="Dark.TCombobox",
+        ).pack(side="right")
 
-        self.canvas_chart = tk.Canvas(pchart, bg="#0a0c11", highlightthickness=0)
-        self.canvas_chart.pack(fill="both", expand=True, padx=8, pady=(2, 8))
+        self.canvas_chart = tk.Canvas(right_panel, bg=self.CANVAS_BG, highlightthickness=0)
+        self.canvas_chart.pack(fill="both", expand=True, padx=10, pady=(2, 10))
+        self.canvas_chart.bind("<Motion>", self._on_chart_hover)
+        self.canvas_chart.bind("<Leave>", lambda _e: setattr(self, "hover_x", None))
 
-        # ---- Bottom Grid: Multi-turn Test + Serial Log ----
+        # ---- Bottom Row: Multi-turn Calibration + Serial Console ----
         bot = tk.Frame(self.root, bg=self.BG)
-        bot.pack(fill="x", padx=10, pady=(4, 10))
-        bot.columnconfigure(0, weight=5)
-        bot.columnconfigure(1, weight=5)
+        bot.pack(fill="x", padx=14, pady=(0, 12))
+        bot.columnconfigure(0, weight=46, uniform="bot")
+        bot.columnconfigure(1, weight=54, uniform="bot")
 
-        pmt = tk.Frame(bot, bg=self.PANEL, highlightbackground=self.BORDER, highlightthickness=1)
-        pmt.grid(row=0, column=0, sticky="nsew", padx=(0, 6))
-        mt_top = tk.Frame(pmt, bg=self.PANEL)
-        mt_top.pack(fill="x", padx=8, pady=6)
-        tk.Label(mt_top, text="多圈 / 定角标定测试", bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9, "bold")).pack(side="left")
-        tk.Label(mt_top, text="目标角(°):", bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9)).pack(side="left", padx=(10, 2))
+        pmt = tk.Frame(bot, bg=self.SURFACE, highlightbackground=self.BORDER, highlightthickness=1)
+        pmt.grid(row=0, column=0, sticky="nsew", padx=(0, 8))
+        mt_hdr = tk.Frame(pmt, bg=self.SURFACE)
+        mt_hdr.pack(fill="x", padx=12, pady=(8, 6))
+        tk.Label(mt_hdr, text="多圈 / 定角标定", bg=self.SURFACE, fg=self.FG, font=(self.FONT_UI, 9, "bold")).pack(side="left")
+        tk.Label(mt_hdr, text="目标(°)", bg=self.SURFACE, fg=self.MUTED, font=(self.FONT_UI, 9)).pack(side="left", padx=(12, 4))
         self.mt_target_var = tk.StringVar(value="360")
-        tk.Entry(mt_top, textvariable=self.mt_target_var, width=7, bg=self.PANEL2, fg=self.FG, insertbackground=self.FG, relief="flat").pack(side="left", padx=2)
-        self._btn(mt_top, "标记起点", self._mt_mark_start).pack(side="left", padx=4)
-        self._btn(mt_top, "计算误差", self._mt_compute).pack(side="left", padx=2)
+        tk.Entry(
+            mt_hdr,
+            textvariable=self.mt_target_var,
+            width=7,
+            bg=self.SURFACE2,
+            fg=self.FG,
+            insertbackground=self.CYAN,
+            relief="flat",
+            font=(self.FONT_MONO, 9),
+        ).pack(side="left", padx=(0, 8), ipady=2)
+        self._btn(mt_hdr, "标记起点", self._mt_mark_start, pad=(8, 2)).pack(side="left", padx=2)
+        self._btn(mt_hdr, "计算误差", self._mt_compute, bg=self.EMERALD, fg="#051a12", bold=True, pad=(8, 2)).pack(side="left", padx=2)
 
         self.lbl_mt = tk.Label(
             pmt,
-            text="静止就绪后点「标记起点」，旋转目标角度后点「计算误差」，自动给出 Z 轴 trim 系数。",
-            bg="#0a0c11",
-            fg=self.DIM,
-            font=("Consolas", 9),
+            text="等待就绪后点击「标记起点」，旋转目标角度后点「计算误差」，自动计算 Z 轴 trim。",
+            bg=self.CANVAS_BG,
+            fg=self.MUTED,
+            font=(self.FONT_MONO, 9),
             anchor="w",
             justify="left",
+            padx=10,
+            pady=8,
+        )
+        self.lbl_mt.pack(fill="both", expand=True, padx=10, pady=(0, 10))
+
+        plog = tk.Frame(bot, bg=self.SURFACE, highlightbackground=self.BORDER, highlightthickness=1)
+        plog.grid(row=0, column=1, sticky="nsew")
+        log_hdr = tk.Frame(plog, bg=self.SURFACE)
+        log_hdr.pack(fill="x", padx=12, pady=(8, 4))
+        tk.Label(log_hdr, text="串口日志 / 启动标定输出", bg=self.SURFACE, fg=self.FG, font=(self.FONT_UI, 9, "bold")).pack(side="left")
+        self._btn(log_hdr, "清空", self._clear_log, pad=(8, 2)).pack(side="right")
+
+        self.txt_log = tk.Text(
+            plog,
+            height=4,
+            bg=self.CANVAS_BG,
+            fg="#b7c4d9",
+            font=(self.FONT_MONO, 9),
+            relief="flat",
             padx=8,
             pady=6,
+            state="disabled",
         )
-        self.lbl_mt.pack(fill="both", expand=True, padx=8, pady=(0, 8))
+        self.txt_log.pack(fill="both", expand=True, padx=10, pady=(0, 10))
 
-        plog = tk.Frame(bot, bg=self.PANEL, highlightbackground=self.BORDER, highlightthickness=1)
-        plog.grid(row=0, column=1, sticky="nsew")
-        log_top = tk.Frame(plog, bg=self.PANEL)
-        log_top.pack(fill="x", padx=8, pady=(6, 2))
-        tk.Label(log_top, text="串口日志 / 启动信息", bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9, "bold")).pack(side="left")
-        self._btn(log_top, "清空", self._clear_log).pack(side="right")
-
-        self.txt_log = tk.Text(plog, height=4, bg="#0a0c11", fg=self.FG, font=("Consolas", 9), relief="flat", state="disabled")
-        self.txt_log.pack(fill="both", expand=True, padx=8, pady=(2, 8))
-
-    def _btn(self, parent, text, cmd, bg=None, fg=None):
+    def _btn(self, parent, text, cmd, bg=None, fg=None, bold=False, pad=(11, 4)):
         return tk.Button(
             parent,
             text=text,
             command=cmd,
-            bg=bg or self.PANEL2,
+            bg=bg or self.SURFACE2,
             fg=fg or self.FG,
             activebackground=self.BORDER,
             activeforeground=self.FG,
             relief="flat",
-            padx=10,
-            pady=3,
-            font=("Segoe UI", 9, "bold" if bg else "normal"),
+            bd=0,
+            padx=pad[0],
+            pady=pad[1],
+            font=(self.FONT_UI, 9, "bold" if bold else "normal"),
             cursor="hand2",
         )
 
-    def _make_card(self, parent, col, title, color, is_diff=False):
-        card = tk.Frame(parent, bg=self.PANEL, highlightbackground=self.BORDER, highlightthickness=1)
-        card.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 6, 0))
+    def _make_card(self, parent, col, title, subtitle, accent, is_diff=False):
+        outer = tk.Frame(parent, bg=self.SURFACE, highlightbackground=self.BORDER, highlightthickness=1)
+        outer.grid(row=0, column=col, sticky="nsew", padx=(0 if col == 0 else 8, 0))
+        tk.Frame(outer, bg=accent, height=3).pack(fill="x")
 
-        top = tk.Frame(card, bg=self.PANEL)
-        top.pack(fill="x", padx=10, pady=(7, 2))
-        tk.Label(top, text="●", bg=self.PANEL, fg=color, font=("Segoe UI", 10)).pack(side="left")
-        tk.Label(top, text=title, bg=self.PANEL, fg=self.DIM, font=("Segoe UI", 9, "bold")).pack(side="left", padx=4)
-        pill = tk.Label(top, text="—" if is_diff else "等待数据", bg=self.PANEL2, fg=self.DIM, font=("Consolas", 8), padx=6, pady=1)
+        top = tk.Frame(outer, bg=self.SURFACE)
+        top.pack(fill="x", padx=12, pady=(8, 2))
+        tk.Label(top, text=title, bg=self.SURFACE, fg=self.FG, font=(self.FONT_UI, 10, "bold")).pack(side="left")
+        tk.Label(top, text=f"  {subtitle}", bg=self.SURFACE, fg=self.MUTED, font=(self.FONT_UI, 8)).pack(side="left")
+        pill = tk.Label(top, text="DELTA" if is_diff else "等待数据", bg=self.SURFACE2, fg=self.MUTED, font=(self.FONT_MONO, 8, "bold"), padx=7, pady=2)
         pill.pack(side="right")
 
-        grid = tk.Frame(card, bg=self.PANEL)
-        grid.pack(fill="x", padx=10, pady=4)
+        grid = tk.Frame(outer, bg=self.SURFACE)
+        grid.pack(fill="x", padx=12, pady=(4, 4))
         for i in range(3):
             grid.columnconfigure(i, weight=1)
 
         out = {"pill": pill}
-        for i, (key, lbl) in enumerate([("roll", "ROLL"), ("pitch", "PITCH"), ("yaw", "YAW")]):
-            tk.Label(grid, text=lbl, bg=self.PANEL, fg=self.DIM, font=("Consolas", 8)).grid(row=0, column=i, sticky="e")
-            v = tk.Label(grid, text="—", bg=self.PANEL, fg=self.FG, font=("Consolas", 16, "bold"))
-            v.grid(row=1, column=i, sticky="e")
-            out[key] = v
+        for i, (key, lbl, colr) in enumerate(
+            [("roll", "ROLL", self.ROSE), ("pitch", "PITCH", self.EMERALD), ("yaw", "YAW", self.CYAN)]
+        ):
+            box = tk.Frame(grid, bg=self.SURFACE2, padx=8, pady=5)
+            box.grid(row=0, column=i, sticky="ew", padx=(0 if i == 0 else 6, 0))
+            tk.Label(box, text=lbl, bg=self.SURFACE2, fg=colr if not is_diff else self.MUTED, font=(self.FONT_MONO, 8, "bold")).pack(anchor="w")
+            val = tk.Label(box, text="  —  ", bg=self.SURFACE2, fg=self.FG, font=(self.FONT_MONO, 15, "bold"))
+            val.pack(anchor="e")
+            out[key] = val
 
-        bot = tk.Frame(card, bg=self.PANEL)
-        bot.pack(fill="x", padx=10, pady=(2, 7))
-        tk.Label(bot, text="累计偏航 Δ" if is_diff else "连续偏航累计", bg=self.PANEL, fg=self.DIM, font=("Consolas", 8)).pack(side="left")
-        tot = tk.Label(bot, text="—", bg=self.PANEL, fg=color, font=("Consolas", 11, "bold"))
+        bot = tk.Frame(outer, bg=self.SURFACE)
+        bot.pack(fill="x", padx=12, pady=(2, 8))
+        tk.Label(bot, text="累计偏航 Δ" if is_diff else "连续偏航累计 (Unwrapped)", bg=self.SURFACE, fg=self.MUTED, font=(self.FONT_MONO, 8)).pack(side="left")
+        tot = tk.Label(bot, text="—", bg=self.SURFACE, fg=accent, font=(self.FONT_MONO, 11, "bold"))
         tot.pack(side="right")
         out["total"] = tot
         return out
 
-    # ---- Logging & Controls ----
+    # ---- Actions ----
     def _log(self, msg: str) -> None:
         ts = datetime.datetime.now().strftime("%H:%M:%S")
         self.txt_log.configure(state="normal")
@@ -491,6 +587,9 @@ class VQFMonitorApp:
                 d[k].clear()
                 d[k].extend([0.0] * self.history_len)
 
+    def _on_chart_hover(self, event) -> None:
+        self.hover_x = event.x
+
     def _refresh_ports(self) -> None:
         ports = list_serial_ports()
         self.port_cb["values"] = ports
@@ -505,7 +604,7 @@ class VQFMonitorApp:
             return
         port = self.port_var.get().strip()
         if not port:
-            messagebox.showwarning("提示", "未检测到串口，请插入 USB-UART 后点「刷新」，或点击「仿真演示」体验界面。")
+            messagebox.showwarning("提示", "未检测到串口，请插入 USB-UART 后点刷新，或点击「仿真演示」体验。")
             return
         baud = int(self.baud_var.get())
         try:
@@ -517,10 +616,10 @@ class VQFMonitorApp:
         self.parser = StreamParser()
         self.demo_mode = False
         self.running = True
-        self.btn_connect.configure(text="断开串口", bg=self.RED, fg="#ffffff")
+        self.btn_connect.configure(text="断开串口", bg=self.ROSE, fg="#ffffff")
         self.btn_demo.configure(state="disabled")
-        self.lbl_state.configure(text=f"已连接 {port}", fg=self.GREEN)
-        self._log(f"已打开 {port} @ {baud} 8N1 ({'pyserial' if HAS_PYSERIAL else 'Win32 API'})")
+        self.lbl_state.configure(text=f"● {port}", fg=self.EMERALD)
+        self._log(f"已连接 {port} @ {baud} 8N1 ({'pyserial' if HAS_PYSERIAL else 'Win32 API'})")
         self.worker = threading.Thread(target=self._serial_loop, daemon=True)
         self.worker.start()
 
@@ -530,10 +629,10 @@ class VQFMonitorApp:
             return
         self.demo_mode = True
         self.running = True
-        self.btn_demo.configure(text="停止演示", bg=self.AMBER, fg="#06121f")
+        self.btn_demo.configure(text="停止演示", bg=self.AMBER, fg="#0a0d12")
         self.btn_connect.configure(state="disabled")
-        self.lbl_state.configure(text="仿真演示中", fg=self.AMBER)
-        self._log("启动内置 100 Hz 仿真流（模拟 Pure H7 VQF 23 字节协议）")
+        self.lbl_state.configure(text="● 仿真演示", fg=self.AMBER)
+        self._log("已开启 100 Hz 内置仿真流")
         self.worker = threading.Thread(target=self._demo_loop, daemon=True)
         self.worker.start()
 
@@ -545,17 +644,17 @@ class VQFMonitorApp:
             except Exception:
                 pass
             self.ser = None
-        self.btn_connect.configure(text="连接串口", bg=self.BLUE, fg="#06121f", state="normal")
-        self.btn_demo.configure(text="仿真演示", bg=self.PANEL2, fg=self.FG, state="normal")
-        self.lbl_state.configure(text="未连接", fg=self.DIM)
+        self.btn_connect.configure(text="连接串口", bg=self.CYAN, fg="#05131f", state="normal")
+        self.btn_demo.configure(text="仿真演示", bg=self.SURFACE2, fg=self.FG, state="normal")
+        self.lbl_state.configure(text="● 未连接", fg=self.MUTED)
 
     def _toggle_record(self) -> None:
         if self.csv_file is not None:
             self.csv_file.close()
             self.csv_file = None
             self.csv_writer = None
-            self.btn_rec.configure(text="录制 CSV", bg=self.PANEL2, fg=self.FG)
-            self._log("CSV 录制已停止")
+            self.btn_rec.configure(text="● 录制 CSV", bg=self.SURFACE2, fg=self.FG)
+            self._log("CSV 录制已保存并停止")
             return
         path = filedialog.asksaveasfilename(
             defaultextension=".csv",
@@ -568,14 +667,14 @@ class VQFMonitorApp:
         self.csv_writer = csv.writer(self.csv_file)
         self.csv_writer.writerow(["time_s", "ch", "roll_deg", "pitch_deg", "yaw_deg", "yaw_total_deg", "status"])
         self.rec_start_t = time.monotonic()
-        self.btn_rec.configure(text="停止录制", bg=self.RED, fg="#ffffff")
-        self._log(f"开始录制到 {path}")
+        self.btn_rec.configure(text="■ 停止录制", bg=self.ROSE, fg="#ffffff")
+        self._log(f"录制中 -> {path}")
 
     def _mt_mark_start(self) -> None:
         self.mt_start_bmi = self.latest[CH_BMI]["total"]
         self.mt_start_lsm = self.latest[CH_LSM]["total"]
         self.lbl_mt.configure(
-            text=f"起点已记录: BMI={self.mt_start_bmi:+.3f}°  LSM={self.mt_start_lsm:+.3f}°\n请旋转目标角度后点击「计算误差」。",
+            text=f"起点已锁定: BMI={self.mt_start_bmi:+.3f}°   LSM={self.mt_start_lsm:+.3f}°\n请旋转目标角度后点击「计算误差」。",
             fg=self.FG,
         )
 
@@ -590,19 +689,18 @@ class VQFMonitorApp:
             return
         db = self.latest[CH_BMI]["total"] - self.mt_start_bmi
         dl = self.latest[CH_LSM]["total"] - self.mt_start_lsm
-        eb = db - target
-        el = dl - target
+        eb, el = db - target, dl - target
         tb = (target / db) if abs(db) > 1.0 else 1.0
         tl = (target / dl) if abs(dl) > 1.0 else 1.0
         self.lbl_mt.configure(
             text=(
-                f"BMI: Δ={db:+.3f}°  误差={eb:+.3f}°  建议 BMI_GYRO_TRIM_Z = {tb:.5f}\n"
-                f"LSM: Δ={dl:+.3f}°  误差={el:+.3f}°  建议 LSM_GYRO_TRIM_Z = {tl:.5f}"
+                f"BMI: Δ={db:+.3f}°  误差={eb:+.3f}°   建议 BMI_GYRO_TRIM_Z = {tb:.5f}\n"
+                f"LSM: Δ={dl:+.3f}°  误差={el:+.3f}°   建议 LSM_GYRO_TRIM_Z = {tl:.5f}"
             ),
-            fg=self.GREEN if abs(eb) < 2.0 else self.AMBER,
+            fg=self.EMERALD if abs(eb) < 2.0 else self.AMBER,
         )
 
-    # ---- Background Threads ----
+    # ---- Background Loops ----
     def _serial_loop(self) -> None:
         while self.running and self.ser is not None:
             try:
@@ -623,15 +721,14 @@ class VQFMonitorApp:
         t0 = time.monotonic()
         while self.running:
             t = time.monotonic() - t0
-            roll = 25.0 * math.sin(0.9 * t)
-            pitch = 18.0 * math.cos(0.65 * t)
-            total = 45.0 * t
-            yaw = ((total + 180.0) % 360.0) - 180.0
-            for ch, off in ((CH_PRIMARY, 0.0), (CH_BMI, 0.0), (CH_LSM, 0.08 * math.sin(2.0 * t))):
+            roll = 26.0 * math.sin(0.85 * t)
+            pitch = 16.0 * math.cos(0.60 * t)
+            total = 36.0 * t
+            for ch, off in ((CH_PRIMARY, 0.0), (CH_BMI, 0.0), (CH_LSM, 0.09 * math.sin(1.9 * t))):
                 f = {
                     "ch": ch,
                     "roll": roll + off,
-                    "pitch": pitch - off * 0.5,
+                    "pitch": pitch - off * 0.4,
                     "yaw": ((total + off + 180.0) % 360.0) - 180.0,
                     "total": total + off,
                     "status": STATUS_READY,
@@ -640,7 +737,7 @@ class VQFMonitorApp:
                     self.rx_queue.put(("frame", f))
             time.sleep(0.01)
 
-    # ---- Periodic UI Update ----
+    # ---- UI Tick ----
     def _ui_tick(self) -> None:
         processed = 0
         while processed < 300:
@@ -685,12 +782,12 @@ class VQFMonitorApp:
             self.fps = self.fps_frames / (now - self.last_fps_t) / 3.0
             self.fps_frames = 0
             self.last_fps_t = now
-            self.lbl_fps.configure(text=f"{self.fps:.0f} Hz | Err {self.parser.bad_checksums}")
+            self.lbl_fps.configure(text=f"{self.fps:.0f} Hz  |  ERR {self.parser.bad_checksums}")
 
         self._update_cards()
-        self._draw_3d()
+        self._draw_visuals()
         self._draw_chart()
-        self.root.after(30, self._ui_tick)
+        self.root.after(25, self._ui_tick)
 
     def _update_cards(self) -> None:
         b = self.latest[CH_BMI]
@@ -702,11 +799,11 @@ class VQFMonitorApp:
             labels["total"].configure(text=f"{data['total']:+.2f}°")
             st = data["status"]
             if st & STATUS_REJECTED:
-                labels["pill"].configure(text="REJECTED", fg=self.RED)
+                labels["pill"].configure(text="● REJECTED", fg=self.ROSE)
             elif st & STATUS_READY:
-                labels["pill"].configure(text="READY", fg=self.GREEN)
+                labels["pill"].configure(text="● READY", fg=self.EMERALD)
             else:
-                labels["pill"].configure(text="暖机/零位中", fg=self.AMBER)
+                labels["pill"].configure(text="● 暖机/零位", fg=self.AMBER)
 
         dr = b["roll"] - l["roll"]
         dp = b["pitch"] - l["pitch"]
@@ -717,135 +814,239 @@ class VQFMonitorApp:
         self.diff_labels["yaw"].configure(text=f"{dy:+6.2f}°")
         self.diff_labels["total"].configure(text=f"{dtot:+.2f}°")
 
-    # ---- 3D Board Rendering ----
-    def _draw_3d(self) -> None:
+    # ---- Left Canvas: 3D PCB + Artificial Horizon + Compass ----
+    def _draw_visuals(self) -> None:
         c = self.canvas_3d
         w, h = c.winfo_width(), c.winfo_height()
-        if w < 40 or h < 40:
+        if w < 60 or h < 60:
             return
         c.delete("all")
 
         ch = CH_BMI if self.view_ch_var.get() == "BMI088" else CH_LSM
         d = self.latest[ch]
+        mode = self.view_mode_var.get()
+
+        if mode == "仅 3D 模型":
+            self._draw_3d_board(c, 0, 0, w, h, d)
+        elif mode == "仅地平仪":
+            self._draw_horizon(c, 0, 0, w, h, d)
+        else:
+            split = int(h * 0.62)
+            self._draw_3d_board(c, 0, 0, w, split, d)
+            c.create_line(12, split, w - 12, split, fill=self.BORDER)
+            self._draw_horizon(c, 0, split, w, h - split, d)
+
+    def _draw_3d_board(self, c: tk.Canvas, x0: int, y0: int, w: int, h: int, d: dict) -> None:
         r = math.radians(d["roll"])
         p = math.radians(d["pitch"])
         y = math.radians(d["yaw"])
-
         cr, sr = math.cos(r), math.sin(r)
         cp, sp = math.cos(p), math.sin(p)
         cy, sy = math.cos(y), math.sin(y)
 
-        # ZYX rotation matrix (body -> earth)
         R = (
             (cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr),
             (sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr),
             (-sp, cp * sr, cp * cr),
         )
+        scale = min(w, h) * 0.34
+        cx, cy_scr = x0 + w * 0.5, y0 + h * 0.54
 
-        scale = min(w, h) * 0.30
-        cx, cy_scr = w * 0.5, h * 0.52
+        def proj_world(ex, ey, ez):
+            vx = ey * 0.86 - ex * 0.50
+            vy = ez * 0.90 + (ex * 0.34 + ey * 0.24)
+            vz = ex * 0.78 + ey * 0.44 + 4.8
+            k = scale * 3.5 / max(vz, 1.0)
+            return cx + vx * k, cy_scr - vy * k, vz
 
-        def project(pt):
-            # Rotate by R, then view from slightly above-front
+        def proj_body(pt):
             ex = R[0][0] * pt[0] + R[0][1] * pt[1] + R[0][2] * pt[2]
             ey = R[1][0] * pt[0] + R[1][1] * pt[1] + R[1][2] * pt[2]
             ez = R[2][0] * pt[0] + R[2][1] * pt[1] + R[2][2] * pt[2]
-            # Camera looking toward -X/+Y isometric angle
-            vx = ey * 0.85 - ex * 0.52
-            vy = ez * 0.90 + (ex * 0.35 + ey * 0.25)
-            vz = ex * 0.80 + ey * 0.45 + 4.5
-            k = scale * 3.4 / max(vz, 1.0)
-            return cx + vx * k, cy_scr - vy * k, vz
+            return proj_world(ex, ey, ez)
 
-        # Board prism vertices (length X=1.2, width Y=0.85, thickness Z=0.18)
-        lx, ly, lz = 1.15, 0.80, 0.16
+        # Subtle reference floor grid at z = -0.9
+        gz = -0.95
+        for g in (-1.5, -0.75, 0.0, 0.75, 1.5):
+            a = proj_world(-1.5, g, gz)
+            b = proj_world(1.5, g, gz)
+            c.create_line(a[0], a[1], b[0], b[1], fill="#131a26")
+            a2 = proj_world(g, -1.5, gz)
+            b2 = proj_world(g, 1.5, gz)
+            c.create_line(a2[0], a2[1], b2[0], b2[1], fill="#131a26")
+
+        # PCB body prism
+        lx, ly, lz = 1.15, 0.78, 0.12
         verts = [
             (-lx, -ly, -lz), (lx, -ly, -lz), (lx, ly, -lz), (-lx, ly, -lz),
             (-lx, -ly, lz), (lx, -ly, lz), (lx, ly, lz), (-lx, ly, lz),
         ]
-        pts = [project(v) for v in verts]
-
+        pts = [proj_body(v) for v in verts]
         faces = [
-            ((4, 5, 6, 7), "#27496d"),  # top
-            ((0, 3, 2, 1), "#1b2838"),  # bottom
-            ((1, 2, 6, 5), "#3ddc84"),  # front (+X nose)
-            ((0, 4, 7, 3), "#263042"),  # back
-            ((2, 3, 7, 6), "#22334a"),  # left
-            ((0, 1, 5, 4), "#22334a"),  # right
+            ((4, 5, 6, 7), "#133a5c", "#38bdf8"),  # top PCB face
+            ((0, 3, 2, 1), "#0e2236", "#23405c"),  # bottom
+            ((1, 2, 6, 5), "#1f6f54", "#34d399"),  # +X front nose
+            ((0, 4, 7, 3), "#1b2434", "#334155"),  # -X back
+            ((2, 3, 7, 6), "#152b42", "#2b4d70"),
+            ((0, 1, 5, 4), "#152b42", "#2b4d70"),
         ]
-        # Painter's algorithm sort by average depth
-        faces_sorted = sorted(faces, key=lambda f: sum(pts[i][2] for i in f[0]) / 4.0, reverse=True)
-        for idxs, fill in faces_sorted:
-            poly = []
-            for i in idxs:
-                poly.extend((pts[i][0], pts[i][1]))
-            c.create_polygon(poly, fill=fill, outline="#7ea8d8", width=1.4)
+        for idxs, fill, outl in sorted(faces, key=lambda f: sum(pts[i][2] for i in f[0]) / 4.0, reverse=True):
+            poly = [coord for i in idxs for coord in (pts[i][0], pts[i][1])]
+            c.create_polygon(poly, fill=fill, outline=outl, width=1.4)
+
+        # MCU chip silhouette on top face (if top face is visible: R[2][2] > -0.2)
+        if R[2][2] > -0.2:
+            cs = 0.28
+            chip = [proj_body((-cs, -cs, lz + 0.01)), proj_body((cs, -cs, lz + 0.01)), proj_body((cs, cs, lz + 0.01)), proj_body((-cs, cs, lz + 0.01))]
+            c.create_polygon([v for p0 in chip for v in (p0[0], p0[1])], fill="#0b1018", outline="#475569", width=1)
+            # Nose arrow on top face
+            ar = [proj_body((0.45, -0.20, lz + 0.01)), proj_body((0.92, 0.0, lz + 0.01)), proj_body((0.45, 0.20, lz + 0.01))]
+            c.create_polygon([v for p0 in ar for v in (p0[0], p0[1])], fill=self.EMERALD, outline="")
 
         # Body axes
-        o = project((0, 0, 0))
-        for vec, color, name in (
-            ((1.6, 0, 0), self.RED, "X"),
-            ((0, 1.3, 0), self.GREEN, "Y"),
-            ((0, 0, 1.1), self.BLUE, "Z"),
-        ):
-            tip = project(vec)
-            c.create_line(o[0], o[1], tip[0], tip[1], fill=color, width=2, arrow="last")
-            c.create_text(tip[0] + 8, tip[1], text=name, fill=color, font=("Consolas", 9, "bold"))
+        o = proj_body((0, 0, 0))
+        for vec, colr, name in (((1.55, 0, 0), self.ROSE, "X"), ((0, 1.25, 0), self.EMERALD, "Y"), ((0, 0, 1.05), self.CYAN, "Z")):
+            tip = proj_body(vec)
+            c.create_line(o[0], o[1], tip[0], tip[1], fill=colr, width=2, arrow="last")
+            c.create_text(tip[0] + 9, tip[1], text=name, fill=colr, font=(self.FONT_MONO, 9, "bold"))
 
-        c.create_text(10, 14, anchor="w", text=f"R:{d['roll']:+.1f}°  P:{d['pitch']:+.1f}°  Y:{d['yaw']:+.1f}°", fill=self.DIM, font=("Consolas", 9))
+    def _draw_horizon(self, c: tk.Canvas, x0: int, y0: int, w: int, h: int, d: dict) -> None:
+        roll = d["roll"]
+        pitch = d["pitch"]
+        yaw = d["yaw"]
 
-    # ---- Waveform Rendering ----
+        # Circular artificial horizon on left half, compass dial on right half
+        rad = min(w * 0.21, h * 0.39)
+        if rad < 22:
+            return
+        hcx, hcy = x0 + w * 0.28, y0 + h * 0.52
+        ccx, ccy = x0 + w * 0.72, y0 + h * 0.52
+
+        # --- Horizon dial ---
+        c.create_oval(hcx - rad, hcy - rad, hcx + rad, hcy + rad, fill="#0d2238", outline=self.BORDER, width=2)
+        # Ground half polygon rotated by roll & shifted by pitch
+        r_rad = math.radians(-roll)
+        dy = max(-rad * 0.85, min(rad * 0.85, (pitch / 45.0) * rad))
+        nx, ny = -math.sin(r_rad), math.cos(r_rad)
+        tx, ty = math.cos(r_rad), math.sin(r_rad)
+        # Approximate ground chord inside circle
+        pts = []
+        for a_deg in range(0, 181, 10):
+            ang = r_rad + math.radians(a_deg)
+            px = hcx + math.cos(ang) * (rad - 2)
+            py = hcy + math.sin(ang) * (rad - 2)
+            # Clip points above horizon line
+            dist = (px - hcx) * nx + (py - (hcy + dy)) * ny
+            if dist >= 0:
+                pts.extend((px, py))
+        if len(pts) >= 6:
+            c.create_polygon(pts, fill="#2b2118", outline="")
+        # Horizon line
+        hx1, hy1 = hcx - tx * (rad - 4), hcy + dy - ty * (rad - 4)
+        hx2, hy2 = hcx + tx * (rad - 4), hcy + dy + ty * (rad - 4)
+        c.create_line(hx1, hy1, hx2, hy2, fill=self.CYAN, width=1.6)
+        # Center aircraft reticle
+        c.create_line(hcx - 18, hcy, hcx - 6, hcy, fill=self.AMBER, width=2)
+        c.create_line(hcx + 6, hcy, hcx + 18, hcy, fill=self.AMBER, width=2)
+        c.create_oval(hcx - 3, hcy - 3, hcx + 3, hcy + 3, outline=self.AMBER, width=1.5)
+        c.create_text(hcx, hcy + rad + 12, text=f"R {roll:+.1f}°  P {pitch:+.1f}°", fill=self.MUTED, font=(self.FONT_MONO, 8))
+
+        # --- Compass dial ---
+        c.create_oval(ccx - rad, ccy - rad, ccx + rad, ccy + rad, fill="#0b1019", outline=self.BORDER, width=2)
+        for deg, lbl in ((0, "N"), (90, "E"), (180, "S"), (270, "W")):
+            ang = math.radians(deg - 90)
+            txp = ccx + math.cos(ang) * (rad - 11)
+            typ = ccy + math.sin(ang) * (rad - 11)
+            c.create_text(txp, typ, text=lbl, fill=self.CYAN if lbl == "N" else self.MUTED, font=(self.FONT_MONO, 8, "bold"))
+        # Heading needle
+        yang = math.radians(-yaw - 90)
+        nx1 = ccx + math.cos(yang) * (rad - 18)
+        ny1 = ccy + math.sin(yang) * (rad - 18)
+        nx2 = ccx - math.cos(yang) * (rad * 0.45)
+        ny2 = ccy - math.sin(yang) * (rad * 0.45)
+        c.create_line(ccx, ccy, nx1, ny1, fill=self.EMERALD, width=2.4, arrow="last")
+        c.create_line(ccx, ccy, nx2, ny2, fill=self.ROSE, width=1.6)
+        c.create_oval(ccx - 3, ccy - 3, ccx + 3, ccy + 3, fill=self.FG, outline="")
+        c.create_text(ccx, ccy + rad + 12, text=f"YAW {yaw:+.1f}°", fill=self.MUTED, font=(self.FONT_MONO, 8))
+
+    # ---- Right Canvas: Waveform ----
     def _draw_chart(self) -> None:
         c = self.canvas_chart
         w, h = c.winfo_width(), c.winfo_height()
-        if w < 60 or h < 40:
+        if w < 80 or h < 60:
             return
         c.delete("all")
 
-        pad_l, pad_r, pad_t, pad_b = 46, 12, 16, 20
+        pad_l, pad_r, pad_t, pad_b = 50, 14, 24, 22
         pw, ph = w - pad_l - pad_r, h - pad_t - pad_b
 
         mode = self.plot_mode_var.get()
         if mode == "RPY (BMI088)":
-            series = [("Roll", self.hist_bmi["roll"], self.RED), ("Pitch", self.hist_bmi["pitch"], self.GREEN), ("Yaw", self.hist_bmi["yaw"], self.BLUE)]
-            ymin, ymax = -180.0, 180.0
+            series = [("Roll", self.hist_bmi["roll"], self.ROSE), ("Pitch", self.hist_bmi["pitch"], self.EMERALD), ("Yaw", self.hist_bmi["yaw"], self.CYAN)]
         elif mode == "RPY (LSM6DSV16X)":
-            series = [("Roll", self.hist_lsm["roll"], self.RED), ("Pitch", self.hist_lsm["pitch"], self.GREEN), ("Yaw", self.hist_lsm["yaw"], self.AMBER)]
-            ymin, ymax = -180.0, 180.0
+            series = [("Roll", self.hist_lsm["roll"], self.ROSE), ("Pitch", self.hist_lsm["pitch"], self.EMERALD), ("Yaw", self.hist_lsm["yaw"], self.AMBER)]
         elif mode == "Yaw 对比 (BMI vs LSM)":
-            series = [("BMI Yaw", self.hist_bmi["yaw"], self.GREEN), ("LSM Yaw", self.hist_lsm["yaw"], self.AMBER)]
-            ymin, ymax = -180.0, 180.0
+            series = [("BMI Yaw", self.hist_bmi["yaw"], self.EMERALD), ("LSM Yaw", self.hist_lsm["yaw"], self.AMBER)]
         else:
-            series = [("BMI Total", self.hist_bmi["total"], self.GREEN), ("LSM Total", self.hist_lsm["total"], self.AMBER)]
+            series = [("BMI Total", self.hist_bmi["total"], self.EMERALD), ("LSM Total", self.hist_lsm["total"], self.AMBER)]
+
+        scale_sel = self.scale_var.get()
+        if mode == "连续偏航 (BMI vs LSM)" or scale_sel == "自动":
             vals = [v for _, dq, _ in series for v in dq]
             lo, hi = min(vals), max(vals)
             span = max(10.0, hi - lo)
-            ymin, ymax = lo - span * 0.1, hi + span * 0.1
+            ymin, ymax = lo - span * 0.12, hi + span * 0.12
+        elif scale_sel == "±90°":
+            ymin, ymax = -90.0, 90.0
+        elif scale_sel == "±30°":
+            ymin, ymax = -30.0, 30.0
+        else:
+            ymin, ymax = -180.0, 180.0
 
-        # Grid
+        # Horizontal grid + zero line
         for i in range(5):
             y_val = ymax - (ymax - ymin) * i / 4.0
             y_px = pad_t + ph * i / 4.0
-            c.create_line(pad_l, y_px, pad_l + pw, y_px, fill="#1c2230")
-            c.create_text(pad_l - 6, y_px, text=f"{y_val:.0f}°", anchor="e", fill=self.DIM, font=("Consolas", 8))
+            c.create_line(pad_l, y_px, pad_l + pw, y_px, fill="#151d2b", dash=(2, 4))
+            c.create_text(pad_l - 8, y_px, text=f"{y_val:.0f}°", anchor="e", fill=self.MUTED, font=(self.FONT_MONO, 8))
+        if ymin < 0.0 < ymax:
+            zy = pad_t + (ymax - 0.0) * ph / (ymax - ymin)
+            c.create_line(pad_l, zy, pad_l + pw, zy, fill="#24314a", width=1)
 
-        # Curves
-        lx = pad_l + 6
+        # Vertical grid
+        for i in range(1, 6):
+            vx = pad_l + pw * i / 6.0
+            c.create_line(vx, pad_t, vx, pad_t + ph, fill="#111824")
+
+        # Curves + Legend
+        lx = pad_l + 4
+        inv_span = ph / (ymax - ymin)
         for name, dq, color in series:
-            coords = []
             n = len(dq)
             if n >= 2:
-                inv_span = ph / (ymax - ymin)
                 dx = pw / (n - 1)
+                coords = []
                 for idx, val in enumerate(dq):
                     x_px = pad_l + idx * dx
-                    y_px = pad_t + (ymax - val) * inv_span
-                    y_px = max(pad_t, min(pad_t + ph, y_px))
+                    y_px = max(pad_t, min(pad_t + ph, pad_t + (ymax - val) * inv_span))
                     coords.extend((x_px, y_px))
-                c.create_line(*coords, fill=color, width=1.6)
-            c.create_line(lx, 8, lx + 14, 8, fill=color, width=2)
-            c.create_text(lx + 18, 8, text=name, anchor="w", fill=self.DIM, font=("Consolas", 8))
-            lx += 95
+                c.create_line(*coords, fill=color, width=1.8, smooth=False)
+                # Right-edge live dot
+                c.create_oval(coords[-2] - 3, coords[-1] - 3, coords[-2] + 3, coords[-1] + 3, fill=color, outline="")
+
+            cur = dq[-1] if dq else 0.0
+            c.create_line(lx, 11, lx + 14, 11, fill=color, width=2.5)
+            c.create_text(lx + 19, 11, text=f"{name} {cur:+.1f}°", anchor="w", fill=self.FG, font=(self.FONT_MONO, 8))
+            lx += 135
+
+        # Hover crosshair
+        if self.hover_x is not None and pad_l <= self.hover_x <= pad_l + pw:
+            hx = self.hover_x
+            c.create_line(hx, pad_t, hx, pad_t + ph, fill="#334155", dash=(3, 3))
+            idx = int(round((hx - pad_l) / pw * (self.history_len - 1)))
+            idx = max(0, min(self.history_len - 1, idx))
+            tip = "  ".join(f"{name}:{dq[idx]:+.2f}°" for name, dq, _ in series)
+            c.create_text(pad_l + pw - 4, pad_t + ph + 11, text=tip, anchor="e", fill=self.CYAN, font=(self.FONT_MONO, 8))
 
     def _on_close(self) -> None:
         self._stop_stream()
