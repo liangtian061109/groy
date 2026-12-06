@@ -170,7 +170,7 @@
 
 <div class="bar">
   <h1>姿态监视器</h1>
-  <span class="sub">BMI088 / LSM6DSV16X · Fusion AHRS · 23 字节二进制帧</span>
+  <span class="sub">BMI088 / LSM6DSV16X · Pure H7 VQF · 23 字节二进制帧</span>
   <span style="flex:1"></span>
   <select id="baud">
     <option value="115200" selected>115200</option>
@@ -191,10 +191,8 @@
 </div>
 
 <div id="ovBanner">
-  <b>⚠ 发生过超量程归零 (OVERRANGE)</b> —
-  固件的 <code>FusionAhrsSetHeading(0)</code> 已触发，航向被钉到 0 长达 3 秒。
-  这个跳变在 ±180° 窗口内，<b>解缠无法检测到</b>，因此从那一刻起的
-  <b>连续偏航角累计值不可信</b>：该次多圈测量应整段作废重做，不要试图事后修正。
+  <b>⚠ 检测到异常帧丢弃 (REJECTED)</b> —
+  VQF 检测到 NaN / 超量程 / 异常加速度并丢弃了对应帧。
   <div style="margin-top:6px">
     受影响通道：<span id="ovChannels">—</span>
   </div>
@@ -202,8 +200,8 @@
 
 <div class="cards" style="margin-bottom:10px">
   <div class="card main">
-    <h3><span class="dot" style="background:var(--fused)"></span>融合 FUSED
-      <span class="pill" id="pillSrc" style="margin-left:auto">源 —</span></h3>
+    <h3><span class="dot" style="background:var(--fused)"></span>主通道 PRIMARY (BMI088)
+      <span class="pill" id="pillSrc" style="margin-left:auto">VQF</span></h3>
     <div class="rpy">
       <div><div class="lbl">ROLL</div><div class="val" id="f-roll">—</div></div>
       <div><div class="lbl">PITCH</div><div class="val" id="f-pitch">—</div></div>
