@@ -82,15 +82,19 @@ def status_text(status, channel):
         parts.append("WARMUP/NOT-READY")
     if status & 0x02:
         parts.append("REJECTED")
+    if channel == 0:
+        parts.append("sources={}".format((status >> 2) & 0x03))
+        if status & 0x10:
+            parts.append("DIVERGED")
     return " ".join(parts) or "ready"
 
 
 def print_set(group, index):
-    primary, bmi, lsm = group
+    fused, bmi, lsm = group
     diff_yaw = bmi["total"] - lsm["total"]
-    print("#{:06d} PRI   r={:8.3f} p={:8.3f} y={:8.3f} total={:10.3f} [{}]".format(
-        index, primary["roll"], primary["pitch"], primary["yaw"], primary["total"],
-        status_text(primary["status"], 0)))
+    print("#{:06d} FUSED r={:8.3f} p={:8.3f} y={:8.3f} total={:10.3f} [{}]".format(
+        index, fused["roll"], fused["pitch"], fused["yaw"], fused["total"],
+        status_text(fused["status"], 0)))
     print("        BMI   r={:8.3f} p={:8.3f} y={:8.3f} total={:10.3f} [{}]".format(
         bmi["roll"], bmi["pitch"], bmi["yaw"], bmi["total"],
         status_text(bmi["status"], 1)))

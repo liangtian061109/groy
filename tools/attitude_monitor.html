@@ -247,9 +247,25 @@
 
   <!-- Telemetry Cards -->
   <section class="cards">
+    <div class="card" style="--card-accent: var(--cyan); background: linear-gradient(180deg, rgba(56,189,248,0.08) 0%, var(--surface) 45%)">
+      <div class="card-hdr">
+        <div class="card-title">FUSED 融合主输出 <span class="card-sub">0.2 BMI + 0.8 LSM · VQF</span></div>
+        <span id="pillFused" class="pill"><span class="dot"></span>等待数据</span>
+      </div>
+      <div class="rpy-grid">
+        <div class="metric"><div class="k" style="color:var(--rose)">ROLL</div><div class="v" id="f-r">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--emerald)">PITCH</div><div class="v" id="f-p">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--cyan)">YAW</div><div class="v" id="f-y">—</div></div>
+      </div>
+      <div class="card-foot">
+        <span>连续偏航累计 (Unwrapped)</span>
+        <b id="f-t" style="color:var(--cyan)">—</b>
+      </div>
+    </div>
+
     <div class="card" style="--card-accent: var(--emerald)">
       <div class="card-hdr">
-        <div class="card-title">BMI088 <span class="card-sub">主通道 · Pure H7 VQF</span></div>
+        <div class="card-title">BMI088 <span class="card-sub">单路 · Pure H7 VQF</span></div>
         <span id="pillBmi" class="pill"><span class="dot"></span>等待数据</span>
       </div>
       <div class="rpy-grid">
@@ -265,7 +281,7 @@
 
     <div class="card" style="--card-accent: var(--amber)">
       <div class="card-hdr">
-        <div class="card-title">LSM6DSV16X <span class="card-sub">对比通道 · Pure H7 VQF</span></div>
+        <div class="card-title">LSM6DSV16X <span class="card-sub">单路 · Pure H7 VQF</span></div>
         <span id="pillLsm" class="pill"><span class="dot"></span>等待数据</span>
       </div>
       <div class="rpy-grid">
@@ -278,22 +294,6 @@
         <b id="l-t" style="color:var(--amber)">—</b>
       </div>
     </div>
-
-    <div class="card" style="--card-accent: var(--cyan)">
-      <div class="card-hdr">
-        <div class="card-title">BMI − LSM <span class="card-sub">双传感器实时差值</span></div>
-        <span class="pill" style="color:var(--cyan);border-color:rgba(56,189,248,0.3)"><span class="dot" style="background:var(--cyan)"></span>对比诊断</span>
-      </div>
-      <div class="rpy-grid">
-        <div class="metric"><div class="k" style="color:var(--muted)">ΔROLL</div><div class="v" id="d-r">—</div></div>
-        <div class="metric"><div class="k" style="color:var(--muted)">ΔPITCH</div><div class="v" id="d-p">—</div></div>
-        <div class="metric"><div class="k" style="color:var(--muted)">ΔYAW</div><div class="v" id="d-y">—</div></div>
-      </div>
-      <div class="card-foot">
-        <span>累计偏航差值 ΔTotal</span>
-        <b id="d-t" style="color:var(--cyan)">—</b>
-      </div>
-    </div>
   </section>
 
   <!-- Main Visuals -->
@@ -303,7 +303,8 @@
       <div class="panel-hdr">
         <h2>3D 姿态模型 &amp; 飞行仪表 <span class="hint">拖拽旋转视角 · 双击复位</span></h2>
         <select id="vizChannel">
-          <option value="bmi" selected>BMI088</option>
+          <option value="fused" selected>FUSED 融合</option>
+          <option value="bmi">BMI088</option>
           <option value="lsm">LSM6DSV16X</option>
         </select>
       </div>
@@ -325,10 +326,11 @@
         <h2>实时波形示波器</h2>
         <div class="ctrl-group">
           <select id="plotMode">
-            <option value="rpy_bmi" selected>RPY (BMI088)</option>
+            <option value="rpy_fused" selected>RPY (FUSED 融合)</option>
+            <option value="cmp_yaw">Yaw 三路对比 (FUSED/BMI/LSM)</option>
+            <option value="cmp_total">连续偏航三路对比</option>
+            <option value="rpy_bmi">RPY (BMI088)</option>
             <option value="rpy_lsm">RPY (LSM6DSV16X)</option>
-            <option value="cmp_yaw">Yaw 对比 (BMI vs LSM)</option>
-            <option value="cmp_total">连续偏航 (BMI vs LSM)</option>
           </select>
           <select id="plotScale">
             <option value="180" selected>±180°</option>
@@ -350,10 +352,10 @@
 
       <!-- Live Noise & Drift Comparison Strip -->
       <div class="stats-grid">
-        <div class="stat-cell"><div class="k">BMI Yaw 抖动 (RMS)</div><div class="v" id="st-bmi-rms" style="color:var(--emerald)">—</div></div>
-        <div class="stat-cell"><div class="k">LSM Yaw 抖动 (RMS)</div><div class="v" id="st-lsm-rms" style="color:var(--amber)">—</div></div>
-        <div class="stat-cell"><div class="k">窗口峰峰值 (BMI/LSM)</div><div class="v" id="st-p2p">—</div></div>
-        <div class="stat-cell"><div class="k">累计偏航差 |BMI−LSM|</div><div class="v" id="st-abs-diff" style="color:var(--cyan)">—</div></div>
+        <div class="stat-cell"><div class="k">FUSED 抖动 (RMS)</div><div class="v" id="st-fused-rms" style="color:var(--cyan)">—</div></div>
+        <div class="stat-cell"><div class="k">BMI / LSM 抖动 (RMS)</div><div class="v" id="st-bl-rms">—</div></div>
+        <div class="stat-cell"><div class="k">FUSED 融合源状态</div><div class="v" id="st-fused-src" style="color:var(--emerald)">—</div></div>
+        <div class="stat-cell"><div class="k">累计偏航差 |BMI−LSM|</div><div class="v" id="st-abs-diff" style="color:var(--amber)">—</div></div>
       </div>
     </div>
   </section>
@@ -411,12 +413,14 @@
   let currentHz = 0;
 
   const state = {
-    bmi: { r: 0, p: 0, y: 0, t: 0, s: 0, seen: false },
-    lsm: { r: 0, p: 0, y: 0, t: 0, s: 0, seen: false },
+    fused: { r: 0, p: 0, y: 0, t: 0, s: 0, seen: false },
+    bmi:   { r: 0, p: 0, y: 0, t: 0, s: 0, seen: false },
+    lsm:   { r: 0, p: 0, y: 0, t: 0, s: 0, seen: false },
   };
 
   const MAX_HIST = 500;
   const hist = {
+    fr: [], fp: [], fy: [], ft: [],
     br: [], bp: [], by: [], bt: [],
     lr: [], lp: [], ly: [], lt: [],
   };
@@ -495,7 +499,12 @@
       const dt = ((performance.now() - recT0) / 1000).toFixed(4);
       csvRows.push(`${dt},${f.ch},${f.roll.toFixed(4)},${f.pitch.toFixed(4)},${f.yaw.toFixed(4)},${f.total.toFixed(4)},${f.status}`);
     }
-    if (f.ch === 1) {
+    if (f.ch === 0) {
+      state.fused = { r: f.roll, p: f.pitch, y: f.yaw, t: f.total, s: f.status, seen: true };
+      if (!paused) {
+        pushHist('fr', f.roll); pushHist('fp', f.pitch); pushHist('fy', f.yaw); pushHist('ft', f.total);
+      }
+    } else if (f.ch === 1) {
       state.bmi = { r: f.roll, p: f.pitch, y: f.yaw, t: f.total, s: f.status, seen: true };
       if (!paused) {
         pushHist('br', f.roll); pushHist('bp', f.pitch); pushHist('by', f.yaw); pushHist('bt', f.total);
@@ -655,9 +664,11 @@
       const total = 38 * t + 0.03 * (Math.random() - 0.5);
       const lsmNoise = 0.015 * (Math.random() - 0.5);
       const drift = 0.12 * Math.sin(0.4 * t);
-      handleFrame({ ch: 0, roll, pitch, yaw: wrap180(total), total, status: 1 });
+      const lr = roll + drift * 0.5 + lsmNoise, lp = pitch - drift * 0.3 + lsmNoise, lt = total + drift;
+      const fr = 0.2 * roll + 0.8 * lr, fp = 0.2 * pitch + 0.8 * lp, ft = 0.2 * total + 0.8 * lt;
+      handleFrame({ ch: 0, roll: fr, pitch: fp, yaw: wrap180(ft), total: ft, status: 0x09 });
       handleFrame({ ch: 1, roll, pitch, yaw: wrap180(total), total, status: 1 });
-      handleFrame({ ch: 2, roll: roll + drift * 0.5 + lsmNoise, pitch: pitch - drift * 0.3 + lsmNoise, yaw: wrap180(total + drift), total: total + drift, status: 1 });
+      handleFrame({ ch: 2, roll: lr, pitch: lp, yaw: wrap180(lt), total: lt, status: 1 });
     }, 10);
   }
 
@@ -687,6 +698,11 @@
   // ---- Series Config & Legend ----
   function getSeries() {
     const m = $('plotMode').value;
+    if (m === 'rpy_fused') return [
+      { id: 'fr', name: 'FUSED Roll', data: hist.fr, color: '#fb7185' },
+      { id: 'fp', name: 'FUSED Pitch', data: hist.fp, color: '#34d399' },
+      { id: 'fy', name: 'FUSED Yaw', data: hist.fy, color: '#38bdf8' },
+    ];
     if (m === 'rpy_bmi') return [
       { id: 'br', name: 'BMI Roll', data: hist.br, color: '#fb7185' },
       { id: 'bp', name: 'BMI Pitch', data: hist.bp, color: '#34d399' },
@@ -698,10 +714,12 @@
       { id: 'ly', name: 'LSM Yaw', data: hist.ly, color: '#fbbf24' },
     ];
     if (m === 'cmp_yaw') return [
+      { id: 'fy', name: 'FUSED Yaw', data: hist.fy, color: '#38bdf8' },
       { id: 'by', name: 'BMI Yaw', data: hist.by, color: '#34d399' },
       { id: 'ly', name: 'LSM Yaw', data: hist.ly, color: '#fbbf24' },
     ];
     return [
+      { id: 'ft', name: 'FUSED Total', data: hist.ft, color: '#38bdf8' },
       { id: 'bt', name: 'BMI Total', data: hist.bt, color: '#34d399' },
       { id: 'lt', name: 'LSM Total', data: hist.lt, color: '#fbbf24' },
     ];
@@ -751,7 +769,8 @@
     ctx.fillStyle = grd;
     ctx.fillRect(0, 0, w, h);
 
-    const src = $('vizChannel').value === 'bmi' ? state.bmi : state.lsm;
+    const chKey = $('vizChannel').value;
+    const src = state[chKey] || state.fused;
     const r = src.r * Math.PI / 180, p = src.p * Math.PI / 180, y = src.y * Math.PI / 180;
     const cr = Math.cos(r), sr = Math.sin(r);
     const cp = Math.cos(p), sp = Math.sin(p);
@@ -887,7 +906,8 @@
     const { ctx, w, h } = prepCanvas($('cvPfd'));
     ctx.clearRect(0, 0, w, h);
 
-    const src = $('vizChannel').value === 'bmi' ? state.bmi : state.lsm;
+    const chKey = $('vizChannel').value;
+    const src = state[chKey] || state.fused;
     const roll = src.r, pitch = src.p, yaw = src.y;
 
     const tapeH = 30;
@@ -1118,7 +1138,19 @@
       $('fpsText').textContent = `${currentHz.toFixed(0)} Hz · ERR ${badChecksums}`;
     }
 
-    const b = state.bmi, l = state.lsm;
+    const f = state.fused, b = state.bmi, l = state.lsm;
+    if (f.seen) {
+      $('f-r').textContent = fmt(f.r); $('f-p').textContent = fmt(f.p);
+      $('f-y').textContent = fmt(f.y); $('f-t').textContent = fmt(f.t);
+      const pf = $('pillFused');
+      const srcs = (f.s >> 2) & 0x03;
+      const divg = (f.s & 0x10) !== 0;
+      if (f.s & 2) { pf.className = 'pill err'; pf.innerHTML = '<span class="dot"></span>REJECTED'; }
+      else if (divg) { pf.className = 'pill warn'; pf.innerHTML = `<span class="dot"></span>发散切单路 (${srcs}源)`; }
+      else if (f.s & 1) { pf.className = 'pill ok'; pf.innerHTML = `<span class="dot"></span>READY · ${srcs}源融合`; }
+      else { pf.className = 'pill warn'; pf.innerHTML = `<span class="dot"></span>暖机/零位 (${srcs}源)`; }
+      $('st-fused-src').textContent = divg ? `发散保护 (${srcs}源)` : `${srcs} 源融合`;
+    }
     if (b.seen) {
       $('b-r').textContent = fmt(b.r); $('b-p').textContent = fmt(b.p);
       $('b-y').textContent = fmt(b.y); $('b-t').textContent = fmt(b.t);
@@ -1136,10 +1168,6 @@
       else { pl.className = 'pill warn'; pl.innerHTML = '<span class="dot"></span>暖机/零位中'; }
     }
     if (b.seen && l.seen) {
-      $('d-r').textContent = fmt(b.r - l.r);
-      $('d-p').textContent = fmt(b.p - l.p);
-      $('d-y').textContent = fmt(wrap180(b.y - l.y));
-      $('d-t').textContent = fmt(b.t - l.t);
       $('st-abs-diff').textContent = Math.abs(b.t - l.t).toFixed(3) + '°';
     }
 
@@ -1150,11 +1178,12 @@
     }
 
     // Noise stats
-    const sb = calcStats(hist.bt), sl = calcStats(hist.lt);
-    if (hist.bt.length >= 10) {
-      $('st-bmi-rms').textContent = sb.rms.toFixed(4) + '°';
-      $('st-lsm-rms').textContent = sl.rms.toFixed(4) + '°';
-      $('st-p2p').textContent = `${sb.p2p.toFixed(2)}° / ${sl.p2p.toFixed(2)}°`;
+    const sf = calcStats(hist.ft), sb = calcStats(hist.bt), sl = calcStats(hist.lt);
+    if (hist.ft.length >= 10) {
+      $('st-fused-rms').textContent = sf.rms.toFixed(4) + '°';
+    }
+    if (hist.bt.length >= 10 && hist.lt.length >= 10) {
+      $('st-bl-rms').textContent = `${sb.rms.toFixed(4)}° / ${sl.rms.toFixed(4)}°`;
     }
   }
 
@@ -1181,16 +1210,17 @@
   $('btnClearLog').onclick = () => { $('logBox').innerHTML = ''; };
 
   $('btnMtStart').onclick = () => {
-    mtStart = { b: state.bmi.t, l: state.lsm.t };
-    $('mtOut').innerHTML = `起点已锁定：<b>BMI = ${fmt(mtStart.b, 3)}</b> &nbsp;|&nbsp; <b>LSM = ${fmt(mtStart.l, 3)}</b><br>请旋转目标角度后点击「计算误差」。`;
+    mtStart = { f: state.fused.t, b: state.bmi.t, l: state.lsm.t };
+    $('mtOut').innerHTML = `起点已锁定：<b>FUSED=${fmt(mtStart.f, 3)}</b> &nbsp;|&nbsp; <b>BMI=${fmt(mtStart.b, 3)}</b> &nbsp;|&nbsp; <b>LSM=${fmt(mtStart.l, 3)}</b><br>请旋转目标角度后点击「计算误差」。`;
   };
   $('btnMtCalc').onclick = () => {
     if (!mtStart) { $('mtOut').textContent = '请先点击「标记起点」。'; return; }
     const target = parseFloat($('mtTarget').value) || 360;
-    const db = state.bmi.t - mtStart.b, dl = state.lsm.t - mtStart.l;
+    const df = state.fused.t - mtStart.f, db = state.bmi.t - mtStart.b, dl = state.lsm.t - mtStart.l;
     const tb = Math.abs(db) > 1 ? (target / db).toFixed(5) : '1.00000';
     const tl = Math.abs(dl) > 1 ? (target / dl).toFixed(5) : '1.00000';
     $('mtOut').innerHTML =
+      `<span style="color:var(--cyan)">FUSED</span>: Δ=<b>${fmt(df,3)}</b> &nbsp;误差=<b>${fmt(df-target,3)}</b><br>` +
       `<span style="color:var(--emerald)">BMI</span>: Δ=<b>${fmt(db,3)}</b> &nbsp;误差=<b>${fmt(db-target,3)}</b> &nbsp;建议 <b>BMI_GYRO_TRIM_Z = ${tb}</b><br>` +
       `<span style="color:var(--amber)">LSM</span>: Δ=<b>${fmt(dl,3)}</b> &nbsp;误差=<b>${fmt(dl-target,3)}</b> &nbsp;建议 <b>LSM_GYRO_TRIM_Z = ${tl}</b>`;
   };
