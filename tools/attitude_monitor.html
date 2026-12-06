@@ -1,0 +1,1052 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>姿态监视器 — BMI088 / LSM6DSV16X</title>
+<style>
+  :root {
+    color-scheme: dark;
+    --bg: #0f1115;
+    --panel: #171a21;
+    --panel2: #1d212a;
+    --line: #2a2f3a;
+    --fg: #e6e9ef;
+    --dim: #8b93a3;
+    --accent: #4ea1ff;
+    --ok: #3ddc84;
+    --warn: #ffb020;
+    --bad: #ff5470;
+    --fused: #4ea1ff;
+    --bmi: #3ddc84;
+    --lsm: #ffb020;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font: 14px/1.45 ui-monospace, "Cascadia Mono", "Consolas", "Menlo", monospace;
+    padding: 12px;
+  }
+  h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .02em; }
+  .sub { color: var(--dim); font-size: 11px; }
+
+  /* ---- top bar ---- */
+  .bar {
+    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 8px 10px; margin-bottom: 10px;
+  }
+  button {
+    font: inherit; font-size: 13px; padding: 6px 14px;
+    border-radius: 6px; border: 1px solid var(--line);
+    background: var(--panel2); color: var(--fg); cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .4; cursor: not-allowed; }
+  button.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
+  button.danger  { background: #3a1f27; border-color: var(--bad); color: var(--bad); }
+  select, input[type=text] {
+    font: inherit; font-size: 13px; padding: 5px 8px;
+    background: var(--panel2); color: var(--fg);
+    border: 1px solid var(--line); border-radius: 6px;
+  }
+  .pill {
+    padding: 3px 9px; border-radius: 999px; font-size: 11px;
+    border: 1px solid var(--line); background: var(--panel2); color: var(--dim);
+  }
+  .pill.on  { color: var(--ok);   border-color: var(--ok); }
+  .pill.off { color: var(--dim); }
+  .pill.err { color: var(--bad);  border-color: var(--bad); background: #33161d; }
+
+  /* ---- overrange banner ---- */
+  #ovBanner {
+    display: none; margin-bottom: 10px; padding: 10px 12px;
+    border: 1px solid var(--bad); border-radius: 8px;
+    background: #2a1218; color: #ffd9e0;
+  }
+  #ovBanner.show { display: block; }
+  #ovBanner b { color: var(--bad); }
+
+  /* ---- layout ---- */
+  .grid { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
+  @media (max-width: 900px) { .grid { grid-template-columns: minmax(0,1fr); } }
+  .panel {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px;
+  }
+  .panel h2 {
+    margin: 0 0 8px; font-size: 11px; font-weight: 600;
+    letter-spacing: .09em; text-transform: uppercase; color: var(--dim);
+    display: flex; align-items: center; gap: 8px;
+  }
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  /* ---- channel cards ---- */
+  .cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
+  .fusion-check {
+    margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line);
+    border-radius: 8px; background: var(--panel); color: var(--dim);
+    font-size: 12px; display: flex; gap: 16px; flex-wrap: wrap;
+  }
+  .fusion-check b { color: var(--fg); font-weight: 600; }
+  .fusion-check .good { color: var(--ok); }
+  .fusion-check .bad { color: var(--bad); }
+  .card {
+    background: var(--panel); border: 1px solid var(--line);
+    border-radius: 8px; padding: 10px 12px; position: relative;
+  }
+  .card.main { border-color: #2f4d73; background: linear-gradient(180deg, #16202c 0%, var(--panel) 60%); }
+  .card h3 {
+    margin: 0 0 6px; font-size: 11px; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--dim);
+    display: flex; align-items: center; gap: 7px;
+  }
+  .rpy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .rpy div { text-align: right; }
+  .rpy .lbl { font-size: 10px; color: var(--dim); letter-spacing: .08em; }
+  .rpy .val { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+  .card.main .rpy .val { font-size: 32px; }
+  .total {
+    margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line);
+    display: flex; justify-content: space-between; align-items: baseline;
+  }
+  .total .lbl { font-size: 10px; color: var(--dim); letter-spacing: .08em; }
+  .total .val { font-size: 16px; font-variant-numeric: tabular-nums; color: var(--fg); }
+
+  /* ---- horizon ---- */
+  #horizon { width: 100%; display: block; border-radius: 6px; background: #0a0c10; }
+
+  /* ---- chart ---- */
+  #chart { width: 100%; height: 210px; display: block; border-radius: 6px; background: #0a0c10; }
+  .legend { display: flex; gap: 14px; font-size: 11px; color: var(--dim); margin-top: 6px; flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .sw { width: 14px; height: 2px; border-radius: 2px; display: inline-block; }
+
+  /* ---- stats / log ---- */
+  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px,1fr)); gap: 6px; }
+  .stat { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
+  .stat .k { font-size: 10px; color: var(--dim); letter-spacing: .05em; }
+  .stat .v { font-size: 14px; font-variant-numeric: tabular-nums; }
+  .stat .v.bad { color: var(--bad); }
+  .stat .v.warn { color: var(--warn); }
+
+  #log {
+    height: 132px; overflow-y: auto; background: #0a0c10;
+    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
+    font-size: 11px; line-height: 1.5;
+  }
+  #log div { white-space: pre-wrap; word-break: break-all; }
+  #log .t { color: var(--dim); }
+  #log .e { color: var(--bad); }
+  #log .w { color: var(--warn); }
+  #log .g { color: var(--ok); }
+
+  /* ---- multiturn ---- */
+  .mt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .mt .readout {
+    margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums;
+  }
+  .mt .readout b { font-size: 20px; }
+  table.turns { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
+  table.turns th, table.turns td {
+    text-align: right; padding: 3px 6px; border-bottom: 1px solid var(--line);
+    font-variant-numeric: tabular-nums;
+  }
+  table.turns th { color: var(--dim); font-weight: 500; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
+  table.turns td:first-child, table.turns th:first-child { text-align: left; }
+  .hint { font-size: 11px; color: var(--dim); margin-top: 6px; }
+  code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
+  .unsupported {
+    margin-bottom: 10px; padding: 12px; border-radius: 8px;
+    border: 1px solid var(--warn); background: #2a2213; color: #ffe9c2; display: none;
+  }
+  .unsupported.show { display: block; }
+  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+</style>
+</head>
+<body>
+
+<div class="bar">
+  <h1>姿态监视器</h1>
+  <span class="sub">BMI088 / LSM6DSV16X · Fusion AHRS · 23 字节二进制帧</span>
+  <span style="flex:1"></span>
+  <select id="baud">
+    <option value="115200" selected>115200</option>
+    <option value="230400">230400</option>
+    <option value="460800">460800</option>
+    <option value="921600">921600</option>
+  </select>
+  <button id="btnConnect" class="primary">连接串口</button>
+  <button id="btnDisconnect" disabled>断开</button>
+  <span id="pillState" class="pill off">未连接</span>
+</div>
+
+<div id="unsupported" class="unsupported">
+  <b>此浏览器不支持 Web Serial。</b>
+  请用 <b>Chrome</b> 或 <b>Edge</b> 打开本文件（Firefox / Safari 未实现该 API）。
+  另外必须通过 <code>file://</code> 或 <code>localhost</code> 打开，
+  发布在其它站点的页面会被 iframe 沙箱挡住串口权限。
+</div>
+
+<div id="ovBanner">
+  <b>⚠ 发生过超量程归零 (OVERRANGE)</b> —
+  固件的 <code>FusionAhrsSetHeading(0)</code> 已触发，航向被钉到 0 长达 3 秒。
+  这个跳变在 ±180° 窗口内，<b>解缠无法检测到</b>，因此从那一刻起的
+  <b>连续偏航角累计值不可信</b>：该次多圈测量应整段作废重做，不要试图事后修正。
+  <div style="margin-top:6px">
+    受影响通道：<span id="ovChannels">—</span>
+  </div>
+</div>
+
+<div class="cards" style="margin-bottom:10px">
+  <div class="card main">
+    <h3><span class="dot" style="background:var(--fused)"></span>融合 FUSED
+      <span class="pill" id="pillSrc" style="margin-left:auto">源 —</span></h3>
+    <div class="rpy">
+      <div><div class="lbl">ROLL</div><div class="val" id="f-roll">—</div></div>
+      <div><div class="lbl">PITCH</div><div class="val" id="f-pitch">—</div></div>
+      <div><div class="lbl">YAW</div><div class="val" id="f-yaw">—</div></div>
+    </div>
+    <div class="total">
+      <span class="lbl">连续偏航累计</span>
+      <span class="val" id="f-total">—</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--bmi)"></span>BMI088
+      <span class="pill" id="pillBmiCal" style="margin-left:auto">未标定</span></h3>
+    <div class="rpy">
+      <div><div class="lbl">ROLL</div><div class="val" id="b-roll">—</div></div>
+      <div><div class="lbl">PITCH</div><div class="val" id="b-pitch">—</div></div>
+      <div><div class="lbl">YAW</div><div class="val" id="b-yaw">—</div></div>
+    </div>
+    <div class="total">
+      <span class="lbl">连续偏航累计</span>
+      <span class="val" id="b-total">—</span>
+    </div>
+  </div>
+
+  <div class="card">
+    <h3><span class="dot" style="background:var(--lsm)"></span>LSM6DSV16X
+      <span class="pill" id="pillLsmCal" style="margin-left:auto">未标定</span></h3>
+    <div class="rpy">
+      <div><div class="lbl">ROLL</div><div class="val" id="l-roll">—</div></div>
+      <div><div class="lbl">PITCH</div><div class="val" id="l-pitch">—</div></div>
+      <div><div class="lbl">YAW</div><div class="val" id="l-yaw">—</div></div>
+    </div>
+    <div class="total">
+      <span class="lbl">连续偏航累计</span>
+      <span class="val" id="l-total">—</span>
+    </div>
+  </div>
+</div>
+
+<div class="fusion-check">
+  <span>同步组 <b id="fcGroup">—</b></span>
+  <span>融合来源 <b id="fcSources">—</b></span>
+  <span>偏航基准预期 <b id="fcExpected">—</b></span>
+  <span>融合残差 <b id="fcResidual">—</b></span>
+  <span id="fcNote">等待完整的 FUSED/BMI/LSM 同步帧组</span>
+</div>
+
+<div class="grid">
+  <div class="panel">
+    <h2>姿态指示（融合）</h2>
+    <canvas id="horizon" width="600" height="230"></canvas>
+    <div class="hint">地平仪按 roll / pitch 绘制，下方航向带显示 yaw。仅用于直观核对，数值以卡片为准。</div>
+  </div>
+
+  <div class="panel">
+    <h2>曲线
+      <select id="chartCh" style="margin-left:auto;padding:2px 6px;font-size:11px">
+        <option value="0" selected>融合</option>
+        <option value="1">BMI088</option>
+        <option value="2">LSM6DSV16X</option>
+      </select>
+    </h2>
+    <canvas id="chart" width="900" height="210"></canvas>
+    <div class="legend">
+      <span><i class="sw" style="background:#ff6b81"></i>roll</span>
+      <span><i class="sw" style="background:#4ea1ff"></i>pitch</span>
+      <span><i class="sw" style="background:#3ddc84"></i>yaw</span>
+      <span><i class="sw" style="background:#8b93a3"></i>连续偏航（右轴）</span>
+      <span style="margin-left:auto" id="chartRange">—</span>
+    </div>
+  </div>
+</div>
+
+<div class="panel" style="margin-top:10px">
+  <h2>多圈回零测试</h2>
+  <div class="mt">
+    <button id="btnMarkStart">记起点</button>
+    <button id="btnMarkEnd">记终点 / 算误差</button>
+    <button id="btnClearTurns" class="danger">清空</button>
+    <label style="font-size:12px;color:var(--dim)">真实转角
+      <input id="mtTrue" type="text" value="1800" size="6" style="width:74px"> °
+    </label>
+    <span class="readout">本次误差 <b id="mtErr">—</b></span>
+  </div>
+  <div class="mt" style="margin-top:6px">
+    <span class="sub">三个通道在同一时刻取样，因此可以直接比较。</span>
+    <span class="readout" style="font-size:12px">恒等式自检 <b id="mtIdent">—</b></span>
+  </div>
+  <table class="turns" id="turnsTable">
+    <thead><tr>
+      <th>#</th><th>通道</th><th>起点°</th><th>终点°</th><th>累计转角°</th>
+      <th>误差°</th><th>ppm</th><th>灵敏度系数建议</th><th>状态</th>
+    </tr></thead>
+    <tbody></tbody>
+  </table>
+  <div class="hint">
+    误差 E = 终点 − 起点 − 真实转角。建议系数 = 旧系数 × 真实转角 / (真实转角 + E)。
+    状态列若为 <span style="color:var(--bad)">作废</span>，说明该次测量期间发生过超量程归零，E 无效。
+    <br><br>
+    <b>融合参考检查</b>：固件使用 BMI 20%、LSM 80% 的基准权重，并根据当前角速度偏差自适应调整，
+    所以 <code>0.2×BMI + 0.8×LSM</code> 只是参考值，不是硬性等式。融合结果仍应落在两路输入范围内。
+    检查的前提是三路积分<b>覆盖同一段实际时间</b>，这正是三路必须同时取样的原因。
+    自检若报 <span style="color:var(--bad)">不成立</span>，说明三路的时间基准错开了，
+    误差数值不可直接比较（旧版界面按下拉框单通道取样，分三次点按钮就会这样，
+    三个数来自三个不同时间窗，漂移量各不相同，曾得出融合 0.9° 而两路只有 0.1°/0.6° 的矛盾结果）。
+  </div>
+</div>
+
+<div class="grid" style="margin-top:10px">
+  <div class="panel">
+    <h2>接收统计</h2>
+    <div class="stats">
+      <div class="stat"><div class="k">帧率</div><div class="v" id="s-rate">—</div></div>
+      <div class="stat"><div class="k">有效帧</div><div class="v" id="s-good">0</div></div>
+      <div class="stat"><div class="k">校验错</div><div class="v" id="s-badck">0</div></div>
+      <div class="stat"><div class="k">帧尾错</div><div class="v" id="s-badtail">0</div></div>
+      <div class="stat"><div class="k">重同步字节</div><div class="v" id="s-resync">0</div></div>
+      <div class="stat"><div class="k">缓冲区</div><div class="v" id="s-buf">0</div></div>
+      <div class="stat"><div class="k">融合单源帧</div><div class="v" id="s-onesrc">0</div></div>
+      <div class="stat"><div class="k">融合无源帧</div><div class="v" id="s-nosrc">0</div></div>
+      <div class="stat"><div class="k">融合降级帧</div><div class="v" id="s-div">0</div></div>
+    </div>
+    <div class="row" style="margin-top:8px">
+      <button id="btnRec">开始录制</button>
+      <button id="btnCsv" disabled>下载 CSV</button>
+      <span class="sub" id="recInfo">录制为 CSV，便于事后分析漂移与多圈误差</span>
+    </div>
+  </div>
+
+  <div class="panel">
+    <h2>事件日志</h2>
+    <div id="log"></div>
+  </div>
+</div>
+
+<script>
+"use strict";
+
+/* =========================================================================
+   帧格式，必须与固件 APP/GyroApp/gyro_app.c 的 frame_build() 逐字节一致。
+     [0..1]   0x5A 0xA5   帧头
+     [2]      通道        0=融合 1=BMI088 2=LSM6DSV16X
+     [3..6]   roll   deg  float32 小端
+     [7..10]  pitch  deg  float32 小端
+     [11..14] yaw    deg  float32 小端，包裹到 -180..+180
+     [15..18] yaw    deg  float32 小端，解缠累计值
+     [19]     状态        bit0 已标定  bit1 发生过超量程（粘滞）
+                          bit2-3 融合通道用了几个传感器（仅通道 0 有意义）
+                          bit4 两路分歧过大，未取平均，只用单路（仅通道 0）
+     [20]     校验和      字节 0..19 之和的低 8 位
+     [21..22] 0x0D 0x0A   帧尾
+   同步找帧头，不要找帧尾：0x0D 0x0A 可能出现在 float 内部。
+   ========================================================================= */
+const H0 = 0x5A, H1 = 0xA5, T0 = 0x0D, T1 = 0x0A, FRAME_LEN = 23;
+const ST_CAL = 0x01, ST_OVR = 0x02, ST_SRC_SHIFT = 2, ST_SRC_MASK = 0x0C,
+      ST_DIV = 0x10;   // 两路分歧过大，未取平均，融合只用了单路
+const CH_NAME = ["融合", "BMI088", "LSM6DSV16X"];
+
+const state = {
+  port: null, reader: null, keepReading: false,
+  buf: new Uint8Array(0),
+  good: 0, badCk: 0, badTail: 0, resync: 0,
+  oneSrc: 0, noSrc: 0, diverged: 0,
+  sampleCount: [0, 0, 0],   // 每通道已接收帧数，用于判断时间基准是否一致
+  rate: 0, rateFrames: 0,
+  data: [null, null, null],           // 每通道最新一帧
+  overrange: [false, false, false],   // 粘滞
+  calibrated: [false, false, false],
+  hist: [[], [], []],                 // 曲线滚动窗口
+  histMax: 900,
+  recording: false, rec: [],
+  turns: [], markStart: null,
+  groupPending: [], groupExpected: 0, groupCount: 0, lastGroup: null,
+};
+
+const $ = (id) => document.getElementById(id);
+
+function log(msg, cls) {
+  const el = $("log");
+  const d = document.createElement("div");
+  const t = new Date().toLocaleTimeString("zh-CN", { hour12: false });
+  d.innerHTML = '<span class="t">' + t + '</span> ' +
+                '<span class="' + (cls || "") + '"></span>';
+  d.lastChild.textContent = msg;
+  el.appendChild(d);
+  while (el.childElementCount > 400) el.removeChild(el.firstChild);
+  el.scrollTop = el.scrollHeight;
+}
+
+/* ---------- 解析：按帧头同步，校验和与帧尾都验，失败则前进一字节重同步 ---------- */
+function consume() {
+  const b = state.buf;
+  let i = 0;
+  const n = b.length;
+
+  while (i + FRAME_LEN <= n) {
+    if (b[i] !== H0 || b[i + 1] !== H1) { i++; state.resync++; continue; }
+    if (b[i + 21] !== T0 || b[i + 22] !== T1) { i++; state.badTail++; continue; }
+
+    let sum = 0;
+    for (let k = 0; k < 20; k++) sum += b[i + k];
+    if ((sum & 0xFF) !== b[i + 20]) { i++; state.badCk++; continue; }
+
+    const dv = new DataView(b.buffer, b.byteOffset + i, FRAME_LEN);
+    const ch = b[i + 2];
+    if (ch > 2) { i++; state.resync++; continue; }   // 帧头是巧合，继续找
+
+    const rec = {
+      ch,
+      roll: dv.getFloat32(3, true),
+      pitch: dv.getFloat32(7, true),
+      yaw: dv.getFloat32(11, true),
+      total: dv.getFloat32(15, true),
+      status: b[i + 19],
+      t: performance.now(),
+    };
+    onFrame(rec);
+    state.good++;
+    i += FRAME_LEN;
+  }
+
+  // 保留未消费的尾巴；若长期找不到帧头则丢弃，避免无界增长
+  if (i > 0) state.buf = b.subarray(i);
+  if (state.buf.length > 256 * 1024) {
+    state.buf = state.buf.subarray(state.buf.length - 4096);
+    log("缓冲区超限已截断", "w");
+  }
+}
+
+/* Frames are emitted as FUSED, BMI, LSM in one firmware buffer. Keep that
+   wire order and publish a comparison only after all three arrived; using the
+   three independently latest cards can compare different time windows. */
+function updateSynchronizedGroup(r) {
+  if (state.groupPending.length === 0) {
+    if (r.ch === 0) {
+      state.groupPending = [r];
+      state.groupExpected = 1;
+    }
+    return;
+  }
+  if (r.ch !== state.groupExpected) {
+    state.groupPending = [];
+    state.groupExpected = 0;
+    if (r.ch === 0) {
+      state.groupPending = [r];
+      state.groupExpected = 1;
+    }
+    return;
+  }
+  state.groupPending.push(r);
+  state.groupExpected++;
+  if (state.groupExpected === 3) {
+    const f = state.groupPending[0];
+    const b = state.groupPending[1];
+    const l = state.groupPending[2];
+    state.groupCount++;
+    state.lastGroup = {
+      fused: f, bmi: b, lsm: l,
+      expected: 0.2 * b.total + 0.8 * l.total,
+      residual: f.total - (0.2 * b.total + 0.8 * l.total),
+      outside: f.total < Math.min(b.total, l.total) ||
+               f.total > Math.max(b.total, l.total),
+    };
+    state.groupPending = [];
+    state.groupExpected = 0;
+  }
+}
+
+function onFrame(r) {
+  updateSynchronizedGroup(r);
+  const ch = r.ch;
+  state.data[ch] = r;
+  state.sampleCount[ch]++;
+
+  const cal = !!(r.status & ST_CAL);
+  if (cal !== state.calibrated[ch]) {
+    state.calibrated[ch] = cal;
+    log(CH_NAME[ch] + (cal ? " 标定已生效" : " 标定标志丢失"), cal ? "g" : "w");
+  }
+
+  // bit1 粘滞：一旦置位就永久告警，因为它意味着 yaw 累计已不可信
+  if ((r.status & ST_OVR) && !state.overrange[ch]) {
+    state.overrange[ch] = true;
+    log("⚠ " + CH_NAME[ch] + " 发生超量程归零，连续偏航累计自此不可信", "e");
+  }
+
+  if (ch === 0) {
+    const src = (r.status & ST_SRC_MASK) >> ST_SRC_SHIFT;
+    if (src === 1) state.oneSrc++;
+    else if (src === 0) state.noSrc++;
+    if (r.status & ST_DIV) {
+      state.diverged++;
+      // 边沿告警即可，逐帧告警会刷屏
+      if (!state.wasDiverged) {
+        log("⚠ 两路分歧超过阈值，融合已降级为单传感器（不再取平均）", "w");
+      }
+      state.wasDiverged = true;
+    } else {
+      state.wasDiverged = false;
+    }
+  }
+
+  const h = state.hist[ch];
+  h.push(r);
+  if (h.length > state.histMax) h.splice(0, h.length - state.histMax);
+
+  if (state.recording) {
+    state.rec.push([
+      (r.t / 1000).toFixed(4), ch, r.roll.toFixed(4), r.pitch.toFixed(4),
+      r.yaw.toFixed(4), r.total.toFixed(4), r.status,
+    ]);
+  }
+}
+
+/* ---------- 串口 ---------- */
+async function connect() {
+  try {
+    const port = await navigator.serial.requestPort();
+    const baud = parseInt($("baud").value, 10);
+    await port.open({ baudRate: baud });
+    state.port = port;
+    state.keepReading = true;
+    $("btnConnect").disabled = true;
+    $("btnDisconnect").disabled = false;
+    const info = port.getInfo();
+    $("pillState").className = "pill on";
+    $("pillState").textContent = "已连接 " + baud +
+      (info.usbVendorId ? " (VID " + info.usbVendorId.toString(16) + ")" : "");
+    log("已连接，波特率 " + baud, "g");
+    readLoop();
+  } catch (e) {
+    log("连接失败: " + e.message, "e");
+  }
+}
+
+async function readLoop() {
+  const port = state.port;
+  while (port && port.readable && state.keepReading) {
+    state.reader = port.readable.getReader();
+    try {
+      for (;;) {
+        const { value, done } = await state.reader.read();
+        if (done) break;
+        if (value && value.length) {
+          const merged = new Uint8Array(state.buf.length + value.length);
+          merged.set(state.buf, 0);
+          merged.set(value, state.buf.length);
+          state.buf = merged;
+          consume();
+        }
+      }
+    } catch (e) {
+      log("读取中断: " + e.message, "e");
+    } finally {
+      try { state.reader.releaseLock(); } catch (_) {}
+      state.reader = null;
+    }
+  }
+}
+
+async function disconnect() {
+  state.keepReading = false;
+  try { if (state.reader) await state.reader.cancel(); } catch (_) {}
+  try { if (state.port) await state.port.close(); } catch (_) {}
+  state.port = null;
+  $("btnConnect").disabled = false;
+  $("btnDisconnect").disabled = true;
+  $("pillState").className = "pill off";
+  $("pillState").textContent = "未连接";
+  log("已断开", "w");
+}
+
+/* ---------- 显示 ---------- */
+const fmt = (v, d) => (v === null || v === undefined || !isFinite(v))
+  ? "—" : v.toFixed(d === undefined ? 3 : d);
+
+function render() {
+  const ids = [["f-", 0], ["b-", 1], ["l-", 2]];
+  for (const [pre, ch] of ids) {
+    const d = state.data[ch];
+    $(pre + "roll").textContent  = d ? fmt(d.roll)  : "—";
+    $(pre + "pitch").textContent = d ? fmt(d.pitch) : "—";
+    $(pre + "yaw").textContent   = d ? fmt(d.yaw)   : "—";
+    $(pre + "total").textContent = d ? fmt(d.total) + "°" : "—";
+  }
+
+  const g = state.lastGroup;
+  if (g) {
+    $("fcGroup").textContent = state.groupCount;
+    const src = (g.fused.status & ST_SRC_MASK) >> ST_SRC_SHIFT;
+    $("fcSources").textContent = src + "/2" + ((g.fused.status & ST_DIV) ? "（降级）" : "");
+    $("fcExpected").textContent = fmt(g.expected, 3) + "°";
+    $("fcResidual").textContent = (g.residual >= 0 ? "+" : "") + fmt(g.residual, 3) + "°";
+    $("fcResidual").className = g.outside ? "bad" : "good";
+    $("fcNote").textContent = g.outside
+      ? "融合累计值超出两路范围：检查降级状态、时间基准或协议解析"
+      : "三帧来自同一发送组；残差用于发现时间基准或解析问题";
+    $("fcNote").className = g.outside ? "bad" : "";
+  }
+
+  const f = state.data[0];
+  if (f) {
+    const src = (f.status & ST_SRC_MASK) >> ST_SRC_SHIFT;
+    const div = !!(f.status & ST_DIV);
+    const p = $("pillSrc");
+    // A diverged frame reports src=1 from the firmware, but the reason matters:
+    // one sensor went stale is routine, the two disagreeing past threshold is a
+    // fault worth surfacing separately.
+    p.textContent = div ? "分歧·单路" : ("源 " + src + "/2");
+    p.className = "pill " + (div ? "err" : (src === 2 ? "on" : (src === 1 ? "" : "err")));
+  }
+  setCalPill("pillBmiCal", state.calibrated[1]);
+  setCalPill("pillLsmCal", state.calibrated[2]);
+
+  const anyOv = state.overrange.some(Boolean);
+  $("ovBanner").className = anyOv ? "show" : "";
+  if (anyOv) {
+    $("ovChannels").textContent =
+      state.overrange.map((v, i) => v ? CH_NAME[i] : null).filter(Boolean).join("、");
+  }
+
+  $("s-good").textContent    = state.good;
+  $("s-badck").textContent   = state.badCk;
+  $("s-badtail").textContent = state.badTail;
+  $("s-resync").textContent  = state.resync;
+  $("s-buf").textContent     = state.buf.length;
+  $("s-onesrc").textContent  = state.oneSrc;
+  $("s-nosrc").textContent   = state.noSrc;
+  $("s-badck").className    = "v" + (state.badCk    ? " bad" : "");
+  $("s-badtail").className  = "v" + (state.badTail  ? " bad" : "");
+  $("s-resync").className   = "v" + (state.resync   ? " warn" : "");
+  $("s-nosrc").className    = "v" + (state.noSrc    ? " warn" : "");
+  $("s-div").textContent    = state.diverged;
+  $("s-div").className      = "v" + (state.diverged ? " bad" : "");
+  $("s-onesrc").className   = "v" + (state.oneSrc   ? " warn" : "");
+
+  drawHorizon();
+  drawChart();
+}
+
+function setCalPill(id, ok) {
+  const el = $(id);
+  el.textContent = ok ? "已标定" : "未标定";
+  el.className = "pill " + (ok ? "on" : "");
+}
+
+/* ---------- 地平仪 ---------- */
+function drawHorizon() {
+  const cv = $("horizon"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2 - 12;
+  const R = Math.min(W, H) * 0.36;
+  ctx.clearRect(0, 0, W, H);
+
+  const d = state.data[0];
+  const roll = d ? d.roll : 0, pitch = d ? d.pitch : 0, yaw = d ? d.yaw : 0;
+
+  ctx.save();
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
+  ctx.translate(cx, cy);
+  ctx.rotate(-roll * Math.PI / 180);
+  const shift = (pitch / 90) * R;
+  ctx.translate(0, shift);
+  ctx.fillStyle = "#123a5e"; ctx.fillRect(-R * 2, -R * 2, R * 4, R * 2);   // 天
+  ctx.fillStyle = "#4a3418"; ctx.fillRect(-R * 2, 0, R * 4, R * 2);        // 地
+  ctx.strokeStyle = "#e6e9ef"; ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(-R * 2, 0); ctx.lineTo(R * 2, 0); ctx.stroke();
+  ctx.strokeStyle = "rgba(230,233,239,.35)"; ctx.lineWidth = 1;
+  for (const p of [-60, -45, -30, -15, 15, 30, 45, 60]) {
+    const y = -(p / 90) * R;
+    const w = (p % 30 === 0) ? R * 0.30 : R * 0.16;
+    ctx.beginPath(); ctx.moveTo(-w, y); ctx.lineTo(w, y); ctx.stroke();
+  }
+  ctx.restore();
+
+  ctx.strokeStyle = "#2a2f3a"; ctx.lineWidth = 3;
+  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
+
+  // roll 刻度与指针
+  ctx.strokeStyle = "#8b93a3"; ctx.lineWidth = 1.5;
+  for (const a of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
+    const rad = (a - 90) * Math.PI / 180;
+    const len = (a % 30 === 0) ? 11 : 6;
+    ctx.beginPath();
+    ctx.moveTo(cx + Math.cos(rad) * R, cy + Math.sin(rad) * R);
+    ctx.lineTo(cx + Math.cos(rad) * (R + len), cy + Math.sin(rad) * (R + len));
+    ctx.stroke();
+  }
+  const pr = (-roll - 90) * Math.PI / 180;
+  ctx.fillStyle = "#ff6b81";
+  ctx.beginPath();
+  ctx.moveTo(cx + Math.cos(pr) * (R + 2), cy + Math.sin(pr) * (R + 2));
+  ctx.lineTo(cx + Math.cos(pr - 0.05) * (R + 14), cy + Math.sin(pr - 0.05) * (R + 14));
+  ctx.lineTo(cx + Math.cos(pr + 0.05) * (R + 14), cy + Math.sin(pr + 0.05) * (R + 14));
+  ctx.closePath(); ctx.fill();
+
+  // 固定飞机符号
+  ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2.5;
+  ctx.beginPath();
+  ctx.moveTo(cx - R * 0.42, cy); ctx.lineTo(cx - R * 0.14, cy);
+  ctx.moveTo(cx + R * 0.14, cy); ctx.lineTo(cx + R * 0.42, cy);
+  ctx.moveTo(cx, cy - 6); ctx.lineTo(cx, cy + 6);
+  ctx.stroke();
+
+  // 航向带
+  const ty = H - 20;
+  ctx.fillStyle = "#0a0c10"; ctx.fillRect(0, ty - 13, W, 26);
+  ctx.strokeStyle = "#2a2f3a"; ctx.strokeRect(0.5, ty - 13.5, W - 1, 26);
+  ctx.font = "10px ui-monospace, monospace"; ctx.textAlign = "center";
+  const pxPerDeg = W / 90;
+  for (let a = -180; a <= 540; a += 10) {
+    let rel = ((a - yaw + 540) % 360) - 180;
+    const x = cx + rel * pxPerDeg;
+    if (x < -20 || x > W + 20) continue;
+    const major = ((a % 30) + 360) % 360 === 0;
+    ctx.strokeStyle = major ? "#8b93a3" : "#3a4150";
+    ctx.beginPath(); ctx.moveTo(x, ty - 10); ctx.lineTo(x, ty - (major ? 3 : 6)); ctx.stroke();
+    if (major) {
+      ctx.fillStyle = "#8b93a3";
+      const lbl = ((a % 360) + 360) % 360;
+      ctx.fillText(String(lbl), x, ty + 9);
+    }
+  }
+  ctx.fillStyle = "#4ea1ff";
+  ctx.beginPath();
+  ctx.moveTo(cx, ty - 13); ctx.lineTo(cx - 5, ty - 20); ctx.lineTo(cx + 5, ty - 20);
+  ctx.closePath(); ctx.fill();
+  ctx.fillStyle = "#e6e9ef"; ctx.font = "11px ui-monospace, monospace";
+  ctx.fillText(fmt(yaw, 1) + "°", cx, ty - 24);
+}
+
+/* ---------- 曲线 ---------- */
+function drawChart() {
+  const cv = $("chart"), ctx = cv.getContext("2d");
+  const W = cv.width, H = cv.height;
+  ctx.clearRect(0, 0, W, H);
+  const ch = parseInt($("chartCh").value, 10);
+  const h = state.hist[ch];
+
+  ctx.strokeStyle = "#1b1f27"; ctx.lineWidth = 1;
+  for (let g = 1; g < 6; g++) {
+    const y = (H / 6) * g;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
+  }
+
+  if (h.length < 2) {
+    ctx.fillStyle = "#8b93a3"; ctx.font = "12px ui-monospace, monospace";
+    ctx.textAlign = "center";
+    ctx.fillText("等待数据…", W / 2, H / 2);
+    $("chartRange").textContent = "—";
+    return;
+  }
+
+  // 左轴 ±180°，右轴连续偏航自适应
+  let tMin = Infinity, tMax = -Infinity;
+  for (const r of h) { if (r.total < tMin) tMin = r.total; if (r.total > tMax) tMax = r.total; }
+  if (!isFinite(tMin) || !isFinite(tMax)) { tMin = -1; tMax = 1; }
+  if (tMax - tMin < 1e-3) { const m = (tMax + tMin) / 2; tMin = m - 0.5; tMax = m + 0.5; }
+  const tPad = (tMax - tMin) * 0.08; tMin -= tPad; tMax += tPad;
+
+  const xOf = (i) => (i / (h.length - 1)) * W;
+  const yAng = (v) => H / 2 - (Math.max(-180, Math.min(180, v)) / 180) * (H / 2 - 6);
+  const yTot = (v) => H - 6 - ((v - tMin) / (tMax - tMin)) * (H - 12);
+
+  const series = [
+    { get: (r) => r.total, y: yTot, color: "#8b93a3", dash: [4, 3] },
+    { get: (r) => r.yaw,   y: yAng, color: "#3ddc84", dash: [] },
+    { get: (r) => r.pitch, y: yAng, color: "#4ea1ff", dash: [] },
+    { get: (r) => r.roll,  y: yAng, color: "#ff6b81", dash: [] },
+  ];
+  for (const s of series) {
+    ctx.strokeStyle = s.color; ctx.lineWidth = s.dash.length ? 1.2 : 1.6;
+    ctx.setLineDash(s.dash);
+    ctx.beginPath();
+    for (let i = 0; i < h.length; i++) {
+      const x = xOf(i), y = s.y(s.get(h[i]));
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.setLineDash([]);
+
+  ctx.strokeStyle = "#2a2f3a";
+  ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
+
+  ctx.fillStyle = "#8b93a3"; ctx.font = "10px ui-monospace, monospace";
+  ctx.textAlign = "left";
+  ctx.fillText("±180°", 4, 12);
+  ctx.textAlign = "right";
+  ctx.fillText(tMax.toFixed(1) + "°", W - 4, 12);
+  ctx.fillText(tMin.toFixed(1) + "°", W - 4, H - 4);
+  $("chartRange").textContent = CH_NAME[ch] + " · " + h.length + " 点 · 右轴 " +
+    tMin.toFixed(1) + "…" + tMax.toFixed(1) + "°";
+}
+
+/* ---------- 多圈测试 ---------- */
+/* Snapshot ALL THREE channels on one click. Comparing them is only meaningful
+   if they were sampled at the same instant: drift accumulates with time, so
+   marking start and end separately per channel compares three different time
+   windows and the numbers cannot be combined. That is what produced the
+   impossible result where the fused channel read 0.9 deg while its two inputs
+   read only 0.1 and 0.6 -- a convex weighted result cannot leave the range of
+   what it combines, so the three figures simply were not measured over the same span. */
+function markStart() {
+  const missing = [0, 1, 2].filter((ch) => !state.data[ch]);
+  if (missing.length) {
+    log("尚无 " + missing.map((c) => CH_NAME[c]).join("、") + " 数据，无法记起点", "w");
+    return;
+  }
+  /* Snapshot all three channels plus their sample counts. The base-weight
+     reference only makes sense if all three integrated over the same elapsed
+     time; a channel that falls behind has a different time base. */
+  state.markStart = {
+    t: performance.now(),
+    totals: [0, 1, 2].map((c) => state.data[c].total),
+    ovAtStart: [0, 1, 2].map((c) => state.overrange[c]),
+    samples: [0, 1, 2].map((c) => state.sampleCount[c]),
+    diverged: state.diverged,
+  };
+
+  $("mtErr").textContent = "已记起点";
+  $("mtIdent").textContent = "—";
+  $("mtIdent").style.color = "";
+  log("记起点 融合=" + state.data[0].total.toFixed(3) +
+      "° BMI=" + state.data[1].total.toFixed(3) +
+      "° LSM=" + state.data[2].total.toFixed(3) + "°");
+}
+
+/* Identity tolerance. The firmware uses a 20/80 base confidence split and
+   adapts it from the current rate innovations, so the base-weight identity is
+   a diagnostic reference rather than an exact equality. The compared value is
+   also Euler yaw extracted from independent quaternions, which is nonlinear. */
+function identityResidual(fe, be, le) {
+  return fe - (0.2 * be + 0.8 * le);
+}
+function identityTolerance(be, le) {
+  const mag = Math.max(Math.abs(be), Math.abs(le));
+  return 0.05 + 0.15 * mag;
+}
+
+function markEnd() {
+  const st = state.markStart;
+  if (!st) { log("请先记起点", "w"); return; }
+
+  const trueDeg = parseFloat($("mtTrue").value);
+  if (!isFinite(trueDeg) || trueDeg === 0) { log("真实转角无效", "w"); return; }
+
+  const rows = [];
+  for (let c = 0; c < 3; c++) {
+    const d = state.data[c];
+    if (!d) continue;
+    const start = st.totals[c];
+    const travelled = d.total - start;
+    const err = travelled - trueDeg;
+    const invalid = state.overrange[c] && !st.ovAtStart[c];
+    rows.push({
+      ch: c, start, end: d.total, travelled, err,
+      ppm: (err / trueDeg) * 1e6,
+      scale: trueDeg / (trueDeg + err),
+      invalid,
+      samples: state.sampleCount[c] - st.samples[c],
+    });
+  }
+  if (rows.length !== 3) { log("通道数据不全，无法比较", "w"); return; }
+
+  const byCh = {};
+  rows.forEach((r) => { byCh[r.ch] = r; });
+  const fe = byCh[0].err, be = byCh[1].err, le = byCh[2].err;
+  const residual = identityResidual(fe, be, le);
+  const tol = identityTolerance(be, le);
+  const lo = Math.min(be, le), hi = Math.max(be, le);
+  const outside = fe < lo - tol || fe > hi + tol;
+  const identOk = Math.abs(residual) <= tol && !outside;
+
+  const divergeDelta = state.diverged - st.diverged;
+  /* While the channels disagree badly the fused output is one sensor alone,
+     not their adaptive blend, so the base-weight identity does not hold by design.
+     Reporting "identity failed" then would be misleading: it would look like a
+     bug when it is the degradation working. Flag it as not-applicable instead. */
+  const identNa = divergeDelta > 0;
+  const group = { rows, residual, tol, identOk: identNa ? null : identOk,
+                  outside, divergeDelta, trueDeg };
+  state.turns.push(group);
+  renderTurns();
+
+  const worst = rows.reduce((a, b) => (Math.abs(b.err) > Math.abs(a.err) ? b : a));
+  $("mtErr").textContent = rows.map((r) =>
+    CH_NAME[r.ch][0] + " " + r.err.toFixed(3)).join("  ");
+  $("mtErr").style.color = Math.abs(worst.err) <= 0.2 ? "var(--ok)" : "var(--warn)";
+
+  if (identNa) {
+    $("mtIdent").textContent = "不适用（期间降级 " + divergeDelta + " 帧）";
+    $("mtIdent").style.color = "var(--warn)";
+  } else {
+    $("mtIdent").textContent = identOk
+      ? ("成立 (残差 " + residual.toFixed(3) + "°, 容差 ±" + tol.toFixed(3) + "°)")
+      : ("不成立 (残差 " + residual.toFixed(3) + "°, 容差 ±" + tol.toFixed(3) + "°)");
+    $("mtIdent").style.color = identOk ? "var(--ok)" : "var(--bad)";
+  }
+
+  rows.forEach((r) => {
+    log((r.invalid ? "⚠ 作废: " : "") + CH_NAME[r.ch] + " 转角 " +
+        r.travelled.toFixed(2) + "° 误差 " + r.err.toFixed(3) + "° (" +
+        r.ppm.toFixed(0) + " ppm) 样本 " + r.samples,
+        r.invalid ? "e" : (Math.abs(r.err) <= 0.2 ? "g" : ""));
+  });
+  if (identNa) {
+    log("期间融合通道有 " + divergeDelta + " 帧因两路分歧过大而降级为单传感器，" +
+        "此时融合不是两路平均，恒等式本就不成立，不作判定。", "w");
+  } else if (!identOk) {
+    log("基准权重参考不成立: 融合 " + fe.toFixed(3) + "° 但 0.2×BMI " + be.toFixed(3) +
+        " + 0.8×LSM " + le.toFixed(3) + " = " + (0.2 * be + 0.8 * le).toFixed(3) +
+        "°。融合误差应落在 [" + lo.toFixed(3) + ", " + hi.toFixed(3) + "] 内。", "e");
+    if (outside) {
+      log("融合值超出了两路范围 —— 三路的时间基准不一致，这些误差不能互相比较。", "e");
+    }
+    const uneven = rows.filter((r) =>
+      Math.abs(r.samples - rows[0].samples) > rows[0].samples * 0.02);
+    if (uneven.length) {
+      log("各通道接收帧数差异超过 2%: " +
+          rows.map((r) => CH_NAME[r.ch] + "=" + r.samples).join(" ") +
+          "。帧数不同即时间基准不同，误差不可互相比较。", "w");
+    }
+  } else {
+    log("基准权重参考接近: 融合 " + fe.toFixed(3) + "° ≈ 0.2×" + be.toFixed(3) +
+        " + 0.8×" + le.toFixed(3) + " = " + (0.2 * be + 0.8 * le).toFixed(3) + "°", "g");
+  }
+  state.markStart = null;
+}
+
+function renderTurns() {
+  const tb = $("turnsTable").querySelector("tbody");
+  tb.innerHTML = "";
+  state.turns.forEach((g, gi) => {
+    g.rows.forEach((t, ri) => {
+      const tr = document.createElement("tr");
+      const good = Math.abs(t.err) <= 0.2;
+      const cells = [
+        ri === 0 ? String(gi + 1) : "",
+        CH_NAME[t.ch], t.start.toFixed(2), t.end.toFixed(2),
+        t.travelled.toFixed(2), t.err.toFixed(3), t.ppm.toFixed(0),
+        t.invalid ? "—" : t.scale.toFixed(6),
+        t.invalid ? "作废" : (good ? "达标" : "超标"),
+      ];
+      cells.forEach((c, k) => {
+        const td = document.createElement("td");
+        td.textContent = c;
+        if (k === 8) td.style.color = t.invalid ? "var(--bad)" : (good ? "var(--ok)" : "var(--warn)");
+        if (k === 5 && !t.invalid) td.style.color = good ? "var(--ok)" : "var(--warn)";
+        tr.appendChild(td);
+      });
+      // identOk === null means "not applicable" (the run included degraded
+      // frames), which must not be painted as a failure.
+      if (ri === 0 && g.identOk === false) tr.style.background = "#2a1218";
+      tb.appendChild(tr);
+    });
+    const tr = document.createElement("tr");
+    const td = document.createElement("td");
+    td.colSpan = 9;
+    td.style.textAlign = "left";
+    // identOk is null when the check was not applicable (the fused channel was
+    // degraded for part of the run), which must not render as a failure.
+    td.style.color = g.identOk === null ? "var(--warn)"
+      : (g.identOk ? "var(--dim)" : "var(--bad)");
+    td.style.fontSize = "11px";
+    td.textContent = "  恒等式 " +
+      (g.identOk === null ? "不适用" : (g.identOk ? "成立" : "不成立")) +
+      " · 残差 " + g.residual.toFixed(3) + "° (容差 ±" + g.tol.toFixed(3) +
+      "°) · 融合降级 " + g.divergeDelta + " 帧";
+    tr.appendChild(td);
+    tb.appendChild(tr);
+  });
+}
+
+/* ---------- 录制 ---------- */
+function toggleRec() {
+  state.recording = !state.recording;
+  $("btnRec").textContent = state.recording ? "停止录制" : "开始录制";
+  $("btnRec").className = state.recording ? "danger" : "";
+  $("btnCsv").disabled = !state.recording && state.rec.length === 0;
+  if (state.recording) {
+    state.rec = [];
+    log("开始录制");
+  } else {
+    log("停止录制，共 " + state.rec.length + " 行", "g");
+    $("recInfo").textContent = "已录 " + state.rec.length + " 行，可下载 CSV";
+  }
+}
+
+function downloadCsv() {
+  if (!state.rec.length) return;
+  const head = "t_s,channel,roll_deg,pitch_deg,yaw_deg,yaw_total_deg,status";
+  const csv = head + "\n" + state.rec.map((r) => r.join(",")).join("\n") + "\n";
+  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
+  const a = document.createElement("a");
+  const d = new Date();
+  const pad = (x) => String(x).padStart(2, "0");
+  a.href = url;
+  a.download = "attitude_" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+               "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + ".csv";
+  document.body.appendChild(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 2000);
+  log("已下载 CSV：" + state.rec.length + " 行", "g");
+}
+
+/* ---------- 帧率统计与刷新 ---------- */
+setInterval(() => { state.rate = state.good - state.rateFrames; state.rateFrames = state.good;
+                    $("s-rate").textContent = state.rate + " Hz"; }, 1000);
+setInterval(render, 50);          // 20 fps 显示，够看且不吃 CPU
+
+/* ---------- 绑定 ---------- */
+$("btnConnect").addEventListener("click", connect);
+$("btnDisconnect").addEventListener("click", disconnect);
+$("btnMarkStart").addEventListener("click", markStart);
+$("btnMarkEnd").addEventListener("click", markEnd);
+$("btnClearTurns").addEventListener("click", () => {
+  state.turns = []; state.markStart = null; renderTurns();
+  $("mtErr").textContent = "—"; $("mtErr").style.color = "";
+  log("已清空多圈记录");
+});
+$("btnRec").addEventListener("click", toggleRec);
+$("btnCsv").addEventListener("click", downloadCsv);
+
+/* 曲线重绘要跟随 canvas 的实际像素尺寸，否则高分屏上会糊 */
+function fitCanvas(cv) {
+  const dpr = window.devicePixelRatio || 1;
+  const r = cv.getBoundingClientRect();
+  cv.width = Math.max(1, Math.round(r.width * dpr));
+  cv.height = Math.max(1, Math.round((cv.id === "chart" ? 210 : 230) * dpr));
+}
+function fitAll() { fitCanvas($("horizon")); fitCanvas($("chart")); }
+window.addEventListener("resize", fitAll);
+
+if (!("serial" in navigator)) {
+  $("unsupported").className = "unsupported show";
+  $("btnConnect").disabled = true;
+  log("此浏览器不支持 Web Serial", "e");
+} else {
+  log("就绪。点「连接串口」选择端口（需在用户手势中授权）。", "g");
+  log("固件默认 115200 8N1，每 10 ms 发 3 帧（融合 / BMI / LSM），共 69 字节。");
+}
+fitAll();
+render();
+</script>
+</body>
+</html>

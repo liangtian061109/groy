@@ -1,0 +1,13 @@
+build
+mx.scratch
+!.settings
+
+# Local tool caches & upstream clone
+.claude/
+.opensquilla/
+.fusion-upstream/
+.mxproject
+
+# Python cache
+__pycache__/
+*.py[cod]
