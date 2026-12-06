@@ -3,1048 +3,1220 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>姿态监视器 — BMI088 / LSM6DSV16X</title>
+<title>GROY Studio — Pure H7 VQF 姿态上位机</title>
 <style>
   :root {
     color-scheme: dark;
-    --bg: #0f1115;
-    --panel: #171a21;
-    --panel2: #1d212a;
-    --line: #2a2f3a;
-    --fg: #e6e9ef;
-    --dim: #8b93a3;
-    --accent: #4ea1ff;
-    --ok: #3ddc84;
-    --warn: #ffb020;
-    --bad: #ff5470;
-    --fused: #4ea1ff;
-    --bmi: #3ddc84;
-    --lsm: #ffb020;
+    --bg: #080b10;
+    --bg-grad: radial-gradient(1200px 600px at 15% -10%, rgba(56, 189, 248, 0.08), transparent 60%),
+               radial-gradient(900px 500px at 90% 0%, rgba(52, 211, 153, 0.06), transparent 55%);
+    --surface: rgba(17, 22, 33, 0.92);
+    --surface-2: #161d2b;
+    --surface-3: #1d2638;
+    --canvas: #06090e;
+    --border: rgba(148, 163, 184, 0.14);
+    --border-hi: rgba(56, 189, 248, 0.45);
+    --fg: #eef2f8;
+    --muted: #8492a9;
+    --cyan: #38bdf8;
+    --emerald: #34d399;
+    --amber: #fbbf24;
+    --rose: #fb7185;
+    --violet: #a78bfa;
+    --shadow: 0 8px 28px rgba(0, 0, 0, 0.38);
+    --radius: 12px;
+    --mono: "Cascadia Mono", "JetBrains Mono", "Consolas", ui-monospace, monospace;
+    --sans: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0;
-    background: var(--bg);
-    color: var(--fg);
-    font: 14px/1.45 ui-monospace, "Cascadia Mono", "Consolas", "Menlo", monospace;
-    padding: 12px;
+  html, body {
+    margin: 0; padding: 0; min-height: 100vh;
+    background: var(--bg); background-image: var(--bg-grad);
+    color: var(--fg); font-family: var(--sans); font-size: 13px;
+    -webkit-font-smoothing: antialiased;
   }
-  h1 { font-size: 15px; margin: 0; font-weight: 600; letter-spacing: .02em; }
-  .sub { color: var(--dim); font-size: 11px; }
+  .app {
+    max-width: 1520px; margin: 0 auto; padding: 12px 14px 18px;
+    display: flex; flex-direction: column; gap: 10px;
+  }
 
-  /* ---- top bar ---- */
-  .bar {
-    display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: 8px; padding: 8px 10px; margin-bottom: 10px;
+  /* ---- Top Toolbar (Foxglove / Betaflight style) ---- */
+  .topbar {
+    display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 9px 14px; box-shadow: var(--shadow);
+    backdrop-filter: blur(12px);
   }
+  .brand { display: flex; align-items: center; gap: 10px; margin-right: 8px; }
+  .brand-mark {
+    width: 30px; height: 30px; border-radius: 8px;
+    background: linear-gradient(135deg, #0ea5e9, #34d399);
+    display: grid; place-items: center; font-weight: 800; color: #04131c;
+    font-family: var(--mono); font-size: 13px; box-shadow: 0 0 18px rgba(56,189,248,0.28);
+  }
+  .brand h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: 0.02em; }
+  .brand .sub { font-size: 11px; color: var(--muted); font-family: var(--mono); }
+
+  .sep { width: 1px; height: 22px; background: var(--border); margin: 0 2px; }
+  .ctrl-group { display: flex; align-items: center; gap: 6px; }
+  .ctrl-label { font-size: 11px; color: var(--muted); }
+
+  select, input[type="number"], input[type="text"] {
+    background: var(--surface-2); color: var(--fg); border: 1px solid var(--border);
+    border-radius: 7px; padding: 5px 9px; font-family: var(--mono); font-size: 12px;
+    outline: none; transition: border-color .15s;
+  }
+  select:hover, input:hover, select:focus, input:focus { border-color: var(--border-hi); }
+
   button {
-    font: inherit; font-size: 13px; padding: 6px 14px;
-    border-radius: 6px; border: 1px solid var(--line);
-    background: var(--panel2); color: var(--fg); cursor: pointer;
+    font-family: var(--sans); font-size: 12px; font-weight: 600;
+    padding: 6px 12px; border-radius: 7px; border: 1px solid var(--border);
+    background: var(--surface-2); color: var(--fg); cursor: pointer;
+    display: inline-flex; align-items: center; gap: 5px;
+    transition: all .15s ease;
   }
-  button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { opacity: .4; cursor: not-allowed; }
-  button.primary { background: var(--accent); border-color: var(--accent); color: #06121f; font-weight: 600; }
-  button.danger  { background: #3a1f27; border-color: var(--bad); color: var(--bad); }
-  select, input[type=text] {
-    font: inherit; font-size: 13px; padding: 5px 8px;
-    background: var(--panel2); color: var(--fg);
-    border: 1px solid var(--line); border-radius: 6px;
+  button:hover:not(:disabled) { background: var(--surface-3); border-color: var(--border-hi); transform: translateY(-0.5px); }
+  button:active:not(:disabled) { transform: translateY(0); }
+  button:disabled { opacity: .42; cursor: not-allowed; }
+  button.primary {
+    background: linear-gradient(135deg, #38bdf8, #0ea5e9); color: #04131f;
+    border-color: transparent; box-shadow: 0 2px 12px rgba(56, 189, 248, 0.28);
   }
+  button.primary:hover:not(:disabled) { filter: brightness(1.08); }
+  button.danger { background: rgba(251, 113, 133, 0.16); border-color: rgba(251,113,133,0.45); color: var(--rose); }
+  button.amber { background: rgba(251, 191, 36, 0.16); border-color: rgba(251,191,36,0.45); color: var(--amber); }
+  button.emerald { background: rgba(52, 211, 153, 0.16); border-color: rgba(52,211,153,0.45); color: var(--emerald); }
+  button.sm { padding: 4px 9px; font-size: 11px; }
+
   .pill {
-    padding: 3px 9px; border-radius: 999px; font-size: 11px;
-    border: 1px solid var(--line); background: var(--panel2); color: var(--dim);
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 4px 10px; border-radius: 999px; font-family: var(--mono); font-size: 11px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--muted);
   }
-  .pill.on  { color: var(--ok);   border-color: var(--ok); }
-  .pill.off { color: var(--dim); }
-  .pill.err { color: var(--bad);  border-color: var(--bad); background: #33161d; }
+  .pill .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--muted); }
+  .pill.ok { color: var(--emerald); border-color: rgba(52,211,153,0.4); background: rgba(52,211,153,0.08); }
+  .pill.ok .dot { background: var(--emerald); box-shadow: 0 0 8px var(--emerald); }
+  .pill.warn { color: var(--amber); border-color: rgba(251,191,36,0.4); background: rgba(251,191,36,0.08); }
+  .pill.warn .dot { background: var(--amber); box-shadow: 0 0 8px var(--amber); }
+  .pill.err { color: var(--rose); border-color: rgba(251,113,133,0.45); background: rgba(251,113,133,0.1); }
+  .pill.err .dot { background: var(--rose); box-shadow: 0 0 8px var(--rose); }
 
-  /* ---- overrange banner ---- */
-  #ovBanner {
-    display: none; margin-bottom: 10px; padding: 10px 12px;
-    border: 1px solid var(--bad); border-radius: 8px;
-    background: #2a1218; color: #ffd9e0;
-  }
-  #ovBanner.show { display: block; }
-  #ovBanner b { color: var(--bad); }
+  /* ---- Telemetry Cards ---- */
+  .cards { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px; }
+  @media (max-width: 980px) { .cards { grid-template-columns: 1fr; } }
 
-  /* ---- layout ---- */
-  .grid { display: grid; gap: 10px; grid-template-columns: minmax(0,1fr) minmax(0,1fr); }
-  @media (max-width: 900px) { .grid { grid-template-columns: minmax(0,1fr); } }
-  .panel {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: 8px; padding: 10px;
-  }
-  .panel h2 {
-    margin: 0 0 8px; font-size: 11px; font-weight: 600;
-    letter-spacing: .09em; text-transform: uppercase; color: var(--dim);
-    display: flex; align-items: center; gap: 8px;
-  }
-  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
-
-  /* ---- channel cards ---- */
-  .cards { display: grid; gap: 10px; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); }
-  .fusion-check {
-    margin: 0 0 10px; padding: 8px 10px; border: 1px solid var(--line);
-    border-radius: 8px; background: var(--panel); color: var(--dim);
-    font-size: 12px; display: flex; gap: 16px; flex-wrap: wrap;
-  }
-  .fusion-check b { color: var(--fg); font-weight: 600; }
-  .fusion-check .good { color: var(--ok); }
-  .fusion-check .bad { color: var(--bad); }
   .card {
-    background: var(--panel); border: 1px solid var(--line);
-    border-radius: 8px; padding: 10px 12px; position: relative;
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 11px 13px; box-shadow: var(--shadow);
+    position: relative; overflow: hidden;
   }
-  .card.main { border-color: #2f4d73; background: linear-gradient(180deg, #16202c 0%, var(--panel) 60%); }
-  .card h3 {
-    margin: 0 0 6px; font-size: 11px; letter-spacing: .09em;
-    text-transform: uppercase; color: var(--dim);
-    display: flex; align-items: center; gap: 7px;
+  .card::before {
+    content: ""; position: absolute; top: 0; left: 0; right: 0; height: 2.5px;
+    background: var(--card-accent, var(--cyan));
   }
-  .rpy { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
-  .rpy div { text-align: right; }
-  .rpy .lbl { font-size: 10px; color: var(--dim); letter-spacing: .08em; }
-  .rpy .val { font-size: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
-  .card.main .rpy .val { font-size: 32px; }
-  .total {
-    margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--line);
-    display: flex; justify-content: space-between; align-items: baseline;
-  }
-  .total .lbl { font-size: 10px; color: var(--dim); letter-spacing: .08em; }
-  .total .val { font-size: 16px; font-variant-numeric: tabular-nums; color: var(--fg); }
+  .card-hdr { display: flex; align-items: center; justify-content: space-between; margin-bottom: 9px; }
+  .card-title { font-size: 12px; font-weight: 700; letter-spacing: 0.03em; display: flex; align-items: center; gap: 7px; }
+  .card-sub { font-size: 10px; color: var(--muted); font-family: var(--mono); font-weight: 400; }
 
-  /* ---- horizon ---- */
-  #horizon { width: 100%; display: block; border-radius: 6px; background: #0a0c10; }
-
-  /* ---- chart ---- */
-  #chart { width: 100%; height: 210px; display: block; border-radius: 6px; background: #0a0c10; }
-  .legend { display: flex; gap: 14px; font-size: 11px; color: var(--dim); margin-top: 6px; flex-wrap: wrap; }
-  .legend span { display: inline-flex; align-items: center; gap: 5px; }
-  .sw { width: 14px; height: 2px; border-radius: 2px; display: inline-block; }
-
-  /* ---- stats / log ---- */
-  .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(104px,1fr)); gap: 6px; }
-  .stat { background: var(--panel2); border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; }
-  .stat .k { font-size: 10px; color: var(--dim); letter-spacing: .05em; }
-  .stat .v { font-size: 14px; font-variant-numeric: tabular-nums; }
-  .stat .v.bad { color: var(--bad); }
-  .stat .v.warn { color: var(--warn); }
-
-  #log {
-    height: 132px; overflow-y: auto; background: #0a0c10;
-    border: 1px solid var(--line); border-radius: 6px; padding: 6px 8px;
-    font-size: 11px; line-height: 1.5;
+  .rpy-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 7px; }
+  .metric {
+    background: var(--surface-2); border: 1px solid rgba(148,163,184,0.08);
+    border-radius: 8px; padding: 6px 9px;
   }
-  #log div { white-space: pre-wrap; word-break: break-all; }
-  #log .t { color: var(--dim); }
-  #log .e { color: var(--bad); }
-  #log .w { color: var(--warn); }
-  #log .g { color: var(--ok); }
+  .metric .k { font-size: 10px; font-family: var(--mono); font-weight: 700; letter-spacing: 0.08em; }
+  .metric .v {
+    font-family: var(--mono); font-size: 21px; font-weight: 700;
+    font-variant-numeric: tabular-nums; text-align: right; margin-top: 2px;
+  }
+  .card-foot {
+    display: flex; align-items: center; justify-content: space-between;
+    margin-top: 8px; padding-top: 7px; border-top: 1px solid var(--border);
+    font-family: var(--mono); font-size: 11px; color: var(--muted);
+  }
+  .card-foot b { font-size: 13px; color: var(--fg); font-variant-numeric: tabular-nums; }
 
-  /* ---- multiturn ---- */
-  .mt { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
-  .mt .readout {
-    margin-left: auto; font-size: 13px; font-variant-numeric: tabular-nums;
+  /* ---- Main Workspace Grid ---- */
+  .main-grid { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 10px; }
+  @media (max-width: 1060px) { .main-grid { grid-template-columns: 1fr; } }
+
+  .panel {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 11px 12px; box-shadow: var(--shadow);
+    display: flex; flex-direction: column; gap: 8px;
   }
-  .mt .readout b { font-size: 20px; }
-  table.turns { width: 100%; border-collapse: collapse; margin-top: 8px; font-size: 12px; }
-  table.turns th, table.turns td {
-    text-align: right; padding: 3px 6px; border-bottom: 1px solid var(--line);
-    font-variant-numeric: tabular-nums;
+  .panel-hdr { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+  .panel-hdr h2 {
+    margin: 0; font-size: 12px; font-weight: 700; letter-spacing: 0.04em;
+    color: var(--fg); display: flex; align-items: center; gap: 7px;
   }
-  table.turns th { color: var(--dim); font-weight: 500; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; }
-  table.turns td:first-child, table.turns th:first-child { text-align: left; }
-  .hint { font-size: 11px; color: var(--dim); margin-top: 6px; }
-  code { background: var(--panel2); padding: 1px 5px; border-radius: 4px; font-size: 12px; }
-  .unsupported {
-    margin-bottom: 10px; padding: 12px; border-radius: 8px;
-    border: 1px solid var(--warn); background: #2a2213; color: #ffe9c2; display: none;
+  .panel-hdr .hint { font-size: 11px; color: var(--muted); font-weight: 400; }
+
+  .viz-stack { display: grid; grid-template-rows: 265px 190px; gap: 8px; }
+  .canvas-box {
+    position: relative; background: var(--canvas); border: 1px solid var(--border);
+    border-radius: 9px; overflow: hidden;
   }
-  .unsupported.show { display: block; }
-  .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
+  .canvas-box canvas { width: 100%; height: 100%; display: block; }
+  .canvas-tag {
+    position: absolute; top: 8px; left: 10px; font-family: var(--mono); font-size: 10px;
+    color: var(--muted); background: rgba(8,11,16,0.72); padding: 2px 7px;
+    border-radius: 5px; border: 1px solid var(--border); pointer-events: none;
+  }
+
+  /* ---- Oscilloscope ---- */
+  .chart-box { height: 345px; }
+  .legend-bar { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+  .leg-pill {
+    display: inline-flex; align-items: center; gap: 6px;
+    padding: 3px 9px; border-radius: 6px; font-family: var(--mono); font-size: 11px;
+    background: var(--surface-2); border: 1px solid var(--border); cursor: pointer;
+    user-select: none; transition: opacity .15s, border-color .15s;
+  }
+  .leg-pill.off { opacity: 0.35; }
+  .leg-swatch { width: 10px; height: 3px; border-radius: 2px; }
+
+  /* ---- Stats Strip (BMI vs LSM Quality Comparison) ---- */
+  .stats-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 7px; }
+  .stat-cell {
+    background: var(--surface-2); border: 1px solid rgba(148,163,184,0.08);
+    border-radius: 8px; padding: 6px 9px; font-family: var(--mono);
+  }
+  .stat-cell .k { font-size: 10px; color: var(--muted); }
+  .stat-cell .v { font-size: 13px; font-weight: 700; margin-top: 2px; font-variant-numeric: tabular-nums; }
+
+  /* ---- Bottom Tools ---- */
+  .bot-grid { display: grid; grid-template-columns: minmax(0, 44fr) minmax(0, 56fr); gap: 10px; }
+  @media (max-width: 1060px) { .bot-grid { grid-template-columns: 1fr; } }
+
+  .mt-out {
+    background: var(--canvas); border: 1px solid var(--border); border-radius: 8px;
+    padding: 9px 11px; font-family: var(--mono); font-size: 11.5px; line-height: 1.6;
+    color: var(--muted); min-height: 68px;
+  }
+  .mt-out b { color: var(--fg); }
+  .log-box {
+    background: var(--canvas); border: 1px solid var(--border); border-radius: 8px;
+    padding: 8px 10px; font-family: var(--mono); font-size: 11px; line-height: 1.5;
+    height: 102px; overflow-y: auto; color: #b7c5db;
+  }
+  .log-box .ts { color: var(--muted); margin-right: 6px; }
+  .log-box .ok { color: var(--emerald); }
+  .log-box .err { color: var(--rose); }
 </style>
 </head>
 <body>
+<div class="app">
 
-<div class="bar">
-  <h1>姿态监视器</h1>
-  <span class="sub">BMI088 / LSM6DSV16X · Pure H7 VQF · 23 字节二进制帧</span>
-  <span style="flex:1"></span>
-  <select id="baud">
-    <option value="115200" selected>115200</option>
-    <option value="230400">230400</option>
-    <option value="460800">460800</option>
-    <option value="921600">921600</option>
-  </select>
-  <button id="btnConnect" class="primary">连接串口</button>
-  <button id="btnDisconnect" disabled>断开</button>
-  <span id="pillState" class="pill off">未连接</span>
-</div>
-
-<div id="unsupported" class="unsupported">
-  <b>此浏览器不支持 Web Serial。</b>
-  请用 <b>Chrome</b> 或 <b>Edge</b> 打开本文件（Firefox / Safari 未实现该 API）。
-  另外必须通过 <code>file://</code> 或 <code>localhost</code> 打开，
-  发布在其它站点的页面会被 iframe 沙箱挡住串口权限。
-</div>
-
-<div id="ovBanner">
-  <b>⚠ 检测到异常帧丢弃 (REJECTED)</b> —
-  VQF 检测到 NaN / 超量程 / 异常加速度并丢弃了对应帧。
-  <div style="margin-top:6px">
-    受影响通道：<span id="ovChannels">—</span>
-  </div>
-</div>
-
-<div class="cards" style="margin-bottom:10px">
-  <div class="card main">
-    <h3><span class="dot" style="background:var(--fused)"></span>主通道 PRIMARY (BMI088)
-      <span class="pill" id="pillSrc" style="margin-left:auto">VQF</span></h3>
-    <div class="rpy">
-      <div><div class="lbl">ROLL</div><div class="val" id="f-roll">—</div></div>
-      <div><div class="lbl">PITCH</div><div class="val" id="f-pitch">—</div></div>
-      <div><div class="lbl">YAW</div><div class="val" id="f-yaw">—</div></div>
+  <!-- Top Bar -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-mark">VQ</div>
+      <div>
+        <h1>GROY Studio</h1>
+        <div class="sub">Pure H7 VQF · BMI088 / LSM6DSV16X · 23B @ 100Hz</div>
+      </div>
     </div>
-    <div class="total">
-      <span class="lbl">连续偏航累计</span>
-      <span class="val" id="f-total">—</span>
-    </div>
-  </div>
 
-  <div class="card">
-    <h3><span class="dot" style="background:var(--bmi)"></span>BMI088
-      <span class="pill" id="pillBmiCal" style="margin-left:auto">未标定</span></h3>
-    <div class="rpy">
-      <div><div class="lbl">ROLL</div><div class="val" id="b-roll">—</div></div>
-      <div><div class="lbl">PITCH</div><div class="val" id="b-pitch">—</div></div>
-      <div><div class="lbl">YAW</div><div class="val" id="b-yaw">—</div></div>
-    </div>
-    <div class="total">
-      <span class="lbl">连续偏航累计</span>
-      <span class="val" id="b-total">—</span>
-    </div>
-  </div>
+    <div class="sep"></div>
 
-  <div class="card">
-    <h3><span class="dot" style="background:var(--lsm)"></span>LSM6DSV16X
-      <span class="pill" id="pillLsmCal" style="margin-left:auto">未标定</span></h3>
-    <div class="rpy">
-      <div><div class="lbl">ROLL</div><div class="val" id="l-roll">—</div></div>
-      <div><div class="lbl">PITCH</div><div class="val" id="l-pitch">—</div></div>
-      <div><div class="lbl">YAW</div><div class="val" id="l-yaw">—</div></div>
+    <div class="ctrl-group" id="bridgePortGroup" style="display:none">
+      <span class="ctrl-label">串口</span>
+      <select id="portSelect" style="min-width:92px"></select>
+      <button class="sm" id="btnRefresh" title="刷新串口">↻</button>
     </div>
-    <div class="total">
-      <span class="lbl">连续偏航累计</span>
-      <span class="val" id="l-total">—</span>
-    </div>
-  </div>
-</div>
 
-<div class="fusion-check">
-  <span>同步组 <b id="fcGroup">—</b></span>
-  <span>融合来源 <b id="fcSources">—</b></span>
-  <span>偏航基准预期 <b id="fcExpected">—</b></span>
-  <span>融合残差 <b id="fcResidual">—</b></span>
-  <span id="fcNote">等待完整的 FUSED/BMI/LSM 同步帧组</span>
-</div>
-
-<div class="grid">
-  <div class="panel">
-    <h2>姿态指示（融合）</h2>
-    <canvas id="horizon" width="600" height="230"></canvas>
-    <div class="hint">地平仪按 roll / pitch 绘制，下方航向带显示 yaw。仅用于直观核对，数值以卡片为准。</div>
-  </div>
-
-  <div class="panel">
-    <h2>曲线
-      <select id="chartCh" style="margin-left:auto;padding:2px 6px;font-size:11px">
-        <option value="0" selected>融合</option>
-        <option value="1">BMI088</option>
-        <option value="2">LSM6DSV16X</option>
+    <div class="ctrl-group">
+      <span class="ctrl-label">波特率</span>
+      <select id="baudSelect">
+        <option value="115200" selected>115200</option>
+        <option value="230400">230400</option>
+        <option value="460800">460800</option>
+        <option value="921600">921600</option>
       </select>
-    </h2>
-    <canvas id="chart" width="900" height="210"></canvas>
-    <div class="legend">
-      <span><i class="sw" style="background:#ff6b81"></i>roll</span>
-      <span><i class="sw" style="background:#4ea1ff"></i>pitch</span>
-      <span><i class="sw" style="background:#3ddc84"></i>yaw</span>
-      <span><i class="sw" style="background:#8b93a3"></i>连续偏航（右轴）</span>
-      <span style="margin-left:auto" id="chartRange">—</span>
     </div>
-  </div>
-</div>
 
-<div class="panel" style="margin-top:10px">
-  <h2>多圈回零测试</h2>
-  <div class="mt">
-    <button id="btnMarkStart">记起点</button>
-    <button id="btnMarkEnd">记终点 / 算误差</button>
-    <button id="btnClearTurns" class="danger">清空</button>
-    <label style="font-size:12px;color:var(--dim)">真实转角
-      <input id="mtTrue" type="text" value="1800" size="6" style="width:74px"> °
-    </label>
-    <span class="readout">本次误差 <b id="mtErr">—</b></span>
-  </div>
-  <div class="mt" style="margin-top:6px">
-    <span class="sub">三个通道在同一时刻取样，因此可以直接比较。</span>
-    <span class="readout" style="font-size:12px">恒等式自检 <b id="mtIdent">—</b></span>
-  </div>
-  <table class="turns" id="turnsTable">
-    <thead><tr>
-      <th>#</th><th>通道</th><th>起点°</th><th>终点°</th><th>累计转角°</th>
-      <th>误差°</th><th>ppm</th><th>灵敏度系数建议</th><th>状态</th>
-    </tr></thead>
-    <tbody></tbody>
-  </table>
-  <div class="hint">
-    误差 E = 终点 − 起点 − 真实转角。建议系数 = 旧系数 × 真实转角 / (真实转角 + E)。
-    状态列若为 <span style="color:var(--bad)">作废</span>，说明该次测量期间发生过超量程归零，E 无效。
-    <br><br>
-    <b>融合参考检查</b>：固件使用 BMI 20%、LSM 80% 的基准权重，并根据当前角速度偏差自适应调整，
-    所以 <code>0.2×BMI + 0.8×LSM</code> 只是参考值，不是硬性等式。融合结果仍应落在两路输入范围内。
-    检查的前提是三路积分<b>覆盖同一段实际时间</b>，这正是三路必须同时取样的原因。
-    自检若报 <span style="color:var(--bad)">不成立</span>，说明三路的时间基准错开了，
-    误差数值不可直接比较（旧版界面按下拉框单通道取样，分三次点按钮就会这样，
-    三个数来自三个不同时间窗，漂移量各不相同，曾得出融合 0.9° 而两路只有 0.1°/0.6° 的矛盾结果）。
-  </div>
-</div>
+    <button id="btnConnect" class="primary">连接串口</button>
+    <button id="btnDemo">仿真演示</button>
+    <button id="btnRec">● 录制 CSV</button>
 
-<div class="grid" style="margin-top:10px">
-  <div class="panel">
-    <h2>接收统计</h2>
-    <div class="stats">
-      <div class="stat"><div class="k">帧率</div><div class="v" id="s-rate">—</div></div>
-      <div class="stat"><div class="k">有效帧</div><div class="v" id="s-good">0</div></div>
-      <div class="stat"><div class="k">校验错</div><div class="v" id="s-badck">0</div></div>
-      <div class="stat"><div class="k">帧尾错</div><div class="v" id="s-badtail">0</div></div>
-      <div class="stat"><div class="k">重同步字节</div><div class="v" id="s-resync">0</div></div>
-      <div class="stat"><div class="k">缓冲区</div><div class="v" id="s-buf">0</div></div>
-      <div class="stat"><div class="k">融合单源帧</div><div class="v" id="s-onesrc">0</div></div>
-      <div class="stat"><div class="k">融合无源帧</div><div class="v" id="s-nosrc">0</div></div>
-      <div class="stat"><div class="k">融合降级帧</div><div class="v" id="s-div">0</div></div>
+    <div style="flex:1"></div>
+
+    <span id="fpsText" style="font-family:var(--mono);font-size:11px;color:var(--muted)">0 Hz · ERR 0</span>
+    <span id="connPill" class="pill"><span class="dot"></span><span id="connText">未连接</span></span>
+  </header>
+
+  <!-- Telemetry Cards -->
+  <section class="cards">
+    <div class="card" style="--card-accent: var(--emerald)">
+      <div class="card-hdr">
+        <div class="card-title">BMI088 <span class="card-sub">主通道 · Pure H7 VQF</span></div>
+        <span id="pillBmi" class="pill"><span class="dot"></span>等待数据</span>
+      </div>
+      <div class="rpy-grid">
+        <div class="metric"><div class="k" style="color:var(--rose)">ROLL</div><div class="v" id="b-r">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--emerald)">PITCH</div><div class="v" id="b-p">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--cyan)">YAW</div><div class="v" id="b-y">—</div></div>
+      </div>
+      <div class="card-foot">
+        <span>连续偏航累计 (Unwrapped)</span>
+        <b id="b-t" style="color:var(--emerald)">—</b>
+      </div>
     </div>
-    <div class="row" style="margin-top:8px">
-      <button id="btnRec">开始录制</button>
-      <button id="btnCsv" disabled>下载 CSV</button>
-      <span class="sub" id="recInfo">录制为 CSV，便于事后分析漂移与多圈误差</span>
-    </div>
-  </div>
 
-  <div class="panel">
-    <h2>事件日志</h2>
-    <div id="log"></div>
-  </div>
+    <div class="card" style="--card-accent: var(--amber)">
+      <div class="card-hdr">
+        <div class="card-title">LSM6DSV16X <span class="card-sub">对比通道 · Pure H7 VQF</span></div>
+        <span id="pillLsm" class="pill"><span class="dot"></span>等待数据</span>
+      </div>
+      <div class="rpy-grid">
+        <div class="metric"><div class="k" style="color:var(--rose)">ROLL</div><div class="v" id="l-r">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--emerald)">PITCH</div><div class="v" id="l-p">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--cyan)">YAW</div><div class="v" id="l-y">—</div></div>
+      </div>
+      <div class="card-foot">
+        <span>连续偏航累计 (Unwrapped)</span>
+        <b id="l-t" style="color:var(--amber)">—</b>
+      </div>
+    </div>
+
+    <div class="card" style="--card-accent: var(--cyan)">
+      <div class="card-hdr">
+        <div class="card-title">BMI − LSM <span class="card-sub">双传感器实时差值</span></div>
+        <span class="pill" style="color:var(--cyan);border-color:rgba(56,189,248,0.3)"><span class="dot" style="background:var(--cyan)"></span>对比诊断</span>
+      </div>
+      <div class="rpy-grid">
+        <div class="metric"><div class="k" style="color:var(--muted)">ΔROLL</div><div class="v" id="d-r">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--muted)">ΔPITCH</div><div class="v" id="d-p">—</div></div>
+        <div class="metric"><div class="k" style="color:var(--muted)">ΔYAW</div><div class="v" id="d-y">—</div></div>
+      </div>
+      <div class="card-foot">
+        <span>累计偏航差值 ΔTotal</span>
+        <b id="d-t" style="color:var(--cyan)">—</b>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Visuals -->
+  <section class="main-grid">
+    <!-- Left: 3D PCB + Garmin PFD -->
+    <div class="panel">
+      <div class="panel-hdr">
+        <h2>3D 姿态模型 &amp; 飞行仪表 <span class="hint">拖拽旋转视角 · 双击复位</span></h2>
+        <select id="vizChannel">
+          <option value="bmi" selected>BMI088</option>
+          <option value="lsm">LSM6DSV16X</option>
+        </select>
+      </div>
+      <div class="viz-stack">
+        <div class="canvas-box">
+          <canvas id="cv3d"></canvas>
+          <div class="canvas-tag" id="tag3d">3D PCB · NWU</div>
+        </div>
+        <div class="canvas-box">
+          <canvas id="cvPfd"></canvas>
+          <div class="canvas-tag">PFD 地平仪 &amp; 航向带</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right: VOFA+ / Foxglove Oscilloscope -->
+    <div class="panel">
+      <div class="panel-hdr">
+        <h2>实时波形示波器</h2>
+        <div class="ctrl-group">
+          <select id="plotMode">
+            <option value="rpy_bmi" selected>RPY (BMI088)</option>
+            <option value="rpy_lsm">RPY (LSM6DSV16X)</option>
+            <option value="cmp_yaw">Yaw 对比 (BMI vs LSM)</option>
+            <option value="cmp_total">连续偏航 (BMI vs LSM)</option>
+          </select>
+          <select id="plotScale">
+            <option value="180" selected>±180°</option>
+            <option value="90">±90°</option>
+            <option value="30">±30°</option>
+            <option value="10">±10°</option>
+            <option value="auto">自动</option>
+          </select>
+          <button class="sm" id="btnPause">暂停</button>
+          <button class="sm" id="btnClear">清屏</button>
+        </div>
+      </div>
+
+      <div class="legend-bar" id="legendBar"></div>
+
+      <div class="canvas-box chart-box">
+        <canvas id="cvChart"></canvas>
+      </div>
+
+      <!-- Live Noise & Drift Comparison Strip -->
+      <div class="stats-grid">
+        <div class="stat-cell"><div class="k">BMI Yaw 抖动 (RMS)</div><div class="v" id="st-bmi-rms" style="color:var(--emerald)">—</div></div>
+        <div class="stat-cell"><div class="k">LSM Yaw 抖动 (RMS)</div><div class="v" id="st-lsm-rms" style="color:var(--amber)">—</div></div>
+        <div class="stat-cell"><div class="k">窗口峰峰值 (BMI/LSM)</div><div class="v" id="st-p2p">—</div></div>
+        <div class="stat-cell"><div class="k">累计偏航差 |BMI−LSM|</div><div class="v" id="st-abs-diff" style="color:var(--cyan)">—</div></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Bottom Tools -->
+  <section class="bot-grid">
+    <div class="panel">
+      <div class="panel-hdr">
+        <h2>多圈 / 定角 Z 轴刻度标定</h2>
+        <div class="ctrl-group">
+          <span class="ctrl-label">目标(°)</span>
+          <input type="number" id="mtTarget" value="360" step="90" style="width:76px">
+          <button class="sm" id="btnMtStart">标记起点</button>
+          <button class="sm emerald" id="btnMtCalc">计算误差</button>
+        </div>
+      </div>
+      <div class="mt-out" id="mtOut">
+        静止待 <b>READY</b> 后点击「标记起点」，精确旋转目标角度（如 360° 或 1800°）后点击「计算误差」，自动计算建议的 <b>GYRO_TRIM_Z</b> 系数。
+      </div>
+    </div>
+
+    <div class="panel">
+      <div class="panel-hdr">
+        <h2>串口日志 &amp; 启动标定信息</h2>
+        <button class="sm" id="btnClearLog">清空日志</button>
+      </div>
+      <div class="log-box" id="logBox"></div>
+    </div>
+  </section>
+
 </div>
 
 <script>
-"use strict";
+(() => {
+  'use strict';
 
-/* =========================================================================
-   帧格式，必须与固件 APP/GyroApp/gyro_app.c 的 frame_build() 逐字节一致。
-     [0..1]   0x5A 0xA5   帧头
-     [2]      通道        0=融合 1=BMI088 2=LSM6DSV16X
-     [3..6]   roll   deg  float32 小端
-     [7..10]  pitch  deg  float32 小端
-     [11..14] yaw    deg  float32 小端，包裹到 -180..+180
-     [15..18] yaw    deg  float32 小端，解缠累计值
-     [19]     状态        bit0 已标定  bit1 发生过超量程（粘滞）
-                          bit2-3 融合通道用了几个传感器（仅通道 0 有意义）
-                          bit4 两路分歧过大，未取平均，只用单路（仅通道 0）
-     [20]     校验和      字节 0..19 之和的低 8 位
-     [21..22] 0x0D 0x0A   帧尾
-   同步找帧头，不要找帧尾：0x0D 0x0A 可能出现在 float 内部。
-   ========================================================================= */
-const H0 = 0x5A, H1 = 0xA5, T0 = 0x0D, T1 = 0x0A, FRAME_LEN = 23;
-const ST_CAL = 0x01, ST_OVR = 0x02, ST_SRC_SHIFT = 2, ST_SRC_MASK = 0x0C,
-      ST_DIV = 0x10;   // 两路分歧过大，未取平均，融合只用了单路
-const CH_NAME = ["融合", "BMI088", "LSM6DSV16X"];
+  const $ = id => document.getElementById(id);
+  const clamp = (v, lo, hi) => Math.max(lo, Math.min(hi, v));
+  const wrap180 = d => ((((d + 180) % 360) + 360) % 360) - 180;
+  const fmt = (v, n = 2) => (v >= 0 ? '+' : '') + v.toFixed(n) + '°';
 
-const state = {
-  port: null, reader: null, keepReading: false,
-  buf: new Uint8Array(0),
-  good: 0, badCk: 0, badTail: 0, resync: 0,
-  oneSrc: 0, noSrc: 0, diverged: 0,
-  sampleCount: [0, 0, 0],   // 每通道已接收帧数，用于判断时间基准是否一致
-  rate: 0, rateFrames: 0,
-  data: [null, null, null],           // 每通道最新一帧
-  overrange: [false, false, false],   // 粘滞
-  calibrated: [false, false, false],
-  hist: [[], [], []],                 // 曲线滚动窗口
-  histMax: 900,
-  recording: false, rec: [],
-  turns: [], markStart: null,
-  groupPending: [], groupExpected: 0, groupCount: 0, lastGroup: null,
-};
+  // ---- State ----
+  let useBridge = false;
+  let connected = false;
+  let demoTimer = null;
+  let serialPort = null, serialReader = null, sseSource = null;
+  let paused = false;
+  let recording = false;
+  let csvRows = [];
+  let recT0 = 0;
 
-const $ = (id) => document.getElementById(id);
+  let badChecksums = 0;
+  let frameCounter = 0;
+  let lastFpsTime = performance.now();
+  let currentHz = 0;
 
-function log(msg, cls) {
-  const el = $("log");
-  const d = document.createElement("div");
-  const t = new Date().toLocaleTimeString("zh-CN", { hour12: false });
-  d.innerHTML = '<span class="t">' + t + '</span> ' +
-                '<span class="' + (cls || "") + '"></span>';
-  d.lastChild.textContent = msg;
-  el.appendChild(d);
-  while (el.childElementCount > 400) el.removeChild(el.firstChild);
-  el.scrollTop = el.scrollHeight;
-}
-
-/* ---------- 解析：按帧头同步，校验和与帧尾都验，失败则前进一字节重同步 ---------- */
-function consume() {
-  const b = state.buf;
-  let i = 0;
-  const n = b.length;
-
-  while (i + FRAME_LEN <= n) {
-    if (b[i] !== H0 || b[i + 1] !== H1) { i++; state.resync++; continue; }
-    if (b[i + 21] !== T0 || b[i + 22] !== T1) { i++; state.badTail++; continue; }
-
-    let sum = 0;
-    for (let k = 0; k < 20; k++) sum += b[i + k];
-    if ((sum & 0xFF) !== b[i + 20]) { i++; state.badCk++; continue; }
-
-    const dv = new DataView(b.buffer, b.byteOffset + i, FRAME_LEN);
-    const ch = b[i + 2];
-    if (ch > 2) { i++; state.resync++; continue; }   // 帧头是巧合，继续找
-
-    const rec = {
-      ch,
-      roll: dv.getFloat32(3, true),
-      pitch: dv.getFloat32(7, true),
-      yaw: dv.getFloat32(11, true),
-      total: dv.getFloat32(15, true),
-      status: b[i + 19],
-      t: performance.now(),
-    };
-    onFrame(rec);
-    state.good++;
-    i += FRAME_LEN;
-  }
-
-  // 保留未消费的尾巴；若长期找不到帧头则丢弃，避免无界增长
-  if (i > 0) state.buf = b.subarray(i);
-  if (state.buf.length > 256 * 1024) {
-    state.buf = state.buf.subarray(state.buf.length - 4096);
-    log("缓冲区超限已截断", "w");
-  }
-}
-
-/* Frames are emitted as FUSED, BMI, LSM in one firmware buffer. Keep that
-   wire order and publish a comparison only after all three arrived; using the
-   three independently latest cards can compare different time windows. */
-function updateSynchronizedGroup(r) {
-  if (state.groupPending.length === 0) {
-    if (r.ch === 0) {
-      state.groupPending = [r];
-      state.groupExpected = 1;
-    }
-    return;
-  }
-  if (r.ch !== state.groupExpected) {
-    state.groupPending = [];
-    state.groupExpected = 0;
-    if (r.ch === 0) {
-      state.groupPending = [r];
-      state.groupExpected = 1;
-    }
-    return;
-  }
-  state.groupPending.push(r);
-  state.groupExpected++;
-  if (state.groupExpected === 3) {
-    const f = state.groupPending[0];
-    const b = state.groupPending[1];
-    const l = state.groupPending[2];
-    state.groupCount++;
-    state.lastGroup = {
-      fused: f, bmi: b, lsm: l,
-      expected: 0.2 * b.total + 0.8 * l.total,
-      residual: f.total - (0.2 * b.total + 0.8 * l.total),
-      outside: f.total < Math.min(b.total, l.total) ||
-               f.total > Math.max(b.total, l.total),
-    };
-    state.groupPending = [];
-    state.groupExpected = 0;
-  }
-}
-
-function onFrame(r) {
-  updateSynchronizedGroup(r);
-  const ch = r.ch;
-  state.data[ch] = r;
-  state.sampleCount[ch]++;
-
-  const cal = !!(r.status & ST_CAL);
-  if (cal !== state.calibrated[ch]) {
-    state.calibrated[ch] = cal;
-    log(CH_NAME[ch] + (cal ? " 标定已生效" : " 标定标志丢失"), cal ? "g" : "w");
-  }
-
-  // bit1 粘滞：一旦置位就永久告警，因为它意味着 yaw 累计已不可信
-  if ((r.status & ST_OVR) && !state.overrange[ch]) {
-    state.overrange[ch] = true;
-    log("⚠ " + CH_NAME[ch] + " 发生超量程归零，连续偏航累计自此不可信", "e");
-  }
-
-  if (ch === 0) {
-    const src = (r.status & ST_SRC_MASK) >> ST_SRC_SHIFT;
-    if (src === 1) state.oneSrc++;
-    else if (src === 0) state.noSrc++;
-    if (r.status & ST_DIV) {
-      state.diverged++;
-      // 边沿告警即可，逐帧告警会刷屏
-      if (!state.wasDiverged) {
-        log("⚠ 两路分歧超过阈值，融合已降级为单传感器（不再取平均）", "w");
-      }
-      state.wasDiverged = true;
-    } else {
-      state.wasDiverged = false;
-    }
-  }
-
-  const h = state.hist[ch];
-  h.push(r);
-  if (h.length > state.histMax) h.splice(0, h.length - state.histMax);
-
-  if (state.recording) {
-    state.rec.push([
-      (r.t / 1000).toFixed(4), ch, r.roll.toFixed(4), r.pitch.toFixed(4),
-      r.yaw.toFixed(4), r.total.toFixed(4), r.status,
-    ]);
-  }
-}
-
-/* ---------- 串口 ---------- */
-async function connect() {
-  try {
-    const port = await navigator.serial.requestPort();
-    const baud = parseInt($("baud").value, 10);
-    await port.open({ baudRate: baud });
-    state.port = port;
-    state.keepReading = true;
-    $("btnConnect").disabled = true;
-    $("btnDisconnect").disabled = false;
-    const info = port.getInfo();
-    $("pillState").className = "pill on";
-    $("pillState").textContent = "已连接 " + baud +
-      (info.usbVendorId ? " (VID " + info.usbVendorId.toString(16) + ")" : "");
-    log("已连接，波特率 " + baud, "g");
-    readLoop();
-  } catch (e) {
-    log("连接失败: " + e.message, "e");
-  }
-}
-
-async function readLoop() {
-  const port = state.port;
-  while (port && port.readable && state.keepReading) {
-    state.reader = port.readable.getReader();
-    try {
-      for (;;) {
-        const { value, done } = await state.reader.read();
-        if (done) break;
-        if (value && value.length) {
-          const merged = new Uint8Array(state.buf.length + value.length);
-          merged.set(state.buf, 0);
-          merged.set(value, state.buf.length);
-          state.buf = merged;
-          consume();
-        }
-      }
-    } catch (e) {
-      log("读取中断: " + e.message, "e");
-    } finally {
-      try { state.reader.releaseLock(); } catch (_) {}
-      state.reader = null;
-    }
-  }
-}
-
-async function disconnect() {
-  state.keepReading = false;
-  try { if (state.reader) await state.reader.cancel(); } catch (_) {}
-  try { if (state.port) await state.port.close(); } catch (_) {}
-  state.port = null;
-  $("btnConnect").disabled = false;
-  $("btnDisconnect").disabled = true;
-  $("pillState").className = "pill off";
-  $("pillState").textContent = "未连接";
-  log("已断开", "w");
-}
-
-/* ---------- 显示 ---------- */
-const fmt = (v, d) => (v === null || v === undefined || !isFinite(v))
-  ? "—" : v.toFixed(d === undefined ? 3 : d);
-
-function render() {
-  const ids = [["f-", 0], ["b-", 1], ["l-", 2]];
-  for (const [pre, ch] of ids) {
-    const d = state.data[ch];
-    $(pre + "roll").textContent  = d ? fmt(d.roll)  : "—";
-    $(pre + "pitch").textContent = d ? fmt(d.pitch) : "—";
-    $(pre + "yaw").textContent   = d ? fmt(d.yaw)   : "—";
-    $(pre + "total").textContent = d ? fmt(d.total) + "°" : "—";
-  }
-
-  const g = state.lastGroup;
-  if (g) {
-    $("fcGroup").textContent = state.groupCount;
-    const src = (g.fused.status & ST_SRC_MASK) >> ST_SRC_SHIFT;
-    $("fcSources").textContent = src + "/2" + ((g.fused.status & ST_DIV) ? "（降级）" : "");
-    $("fcExpected").textContent = fmt(g.expected, 3) + "°";
-    $("fcResidual").textContent = (g.residual >= 0 ? "+" : "") + fmt(g.residual, 3) + "°";
-    $("fcResidual").className = g.outside ? "bad" : "good";
-    $("fcNote").textContent = g.outside
-      ? "融合累计值超出两路范围：检查降级状态、时间基准或协议解析"
-      : "三帧来自同一发送组；残差用于发现时间基准或解析问题";
-    $("fcNote").className = g.outside ? "bad" : "";
-  }
-
-  const f = state.data[0];
-  if (f) {
-    const src = (f.status & ST_SRC_MASK) >> ST_SRC_SHIFT;
-    const div = !!(f.status & ST_DIV);
-    const p = $("pillSrc");
-    // A diverged frame reports src=1 from the firmware, but the reason matters:
-    // one sensor went stale is routine, the two disagreeing past threshold is a
-    // fault worth surfacing separately.
-    p.textContent = div ? "分歧·单路" : ("源 " + src + "/2");
-    p.className = "pill " + (div ? "err" : (src === 2 ? "on" : (src === 1 ? "" : "err")));
-  }
-  setCalPill("pillBmiCal", state.calibrated[1]);
-  setCalPill("pillLsmCal", state.calibrated[2]);
-
-  const anyOv = state.overrange.some(Boolean);
-  $("ovBanner").className = anyOv ? "show" : "";
-  if (anyOv) {
-    $("ovChannels").textContent =
-      state.overrange.map((v, i) => v ? CH_NAME[i] : null).filter(Boolean).join("、");
-  }
-
-  $("s-good").textContent    = state.good;
-  $("s-badck").textContent   = state.badCk;
-  $("s-badtail").textContent = state.badTail;
-  $("s-resync").textContent  = state.resync;
-  $("s-buf").textContent     = state.buf.length;
-  $("s-onesrc").textContent  = state.oneSrc;
-  $("s-nosrc").textContent   = state.noSrc;
-  $("s-badck").className    = "v" + (state.badCk    ? " bad" : "");
-  $("s-badtail").className  = "v" + (state.badTail  ? " bad" : "");
-  $("s-resync").className   = "v" + (state.resync   ? " warn" : "");
-  $("s-nosrc").className    = "v" + (state.noSrc    ? " warn" : "");
-  $("s-div").textContent    = state.diverged;
-  $("s-div").className      = "v" + (state.diverged ? " bad" : "");
-  $("s-onesrc").className   = "v" + (state.oneSrc   ? " warn" : "");
-
-  drawHorizon();
-  drawChart();
-}
-
-function setCalPill(id, ok) {
-  const el = $(id);
-  el.textContent = ok ? "已标定" : "未标定";
-  el.className = "pill " + (ok ? "on" : "");
-}
-
-/* ---------- 地平仪 ---------- */
-function drawHorizon() {
-  const cv = $("horizon"), ctx = cv.getContext("2d");
-  const W = cv.width, H = cv.height, cx = W / 2, cy = H / 2 - 12;
-  const R = Math.min(W, H) * 0.36;
-  ctx.clearRect(0, 0, W, H);
-
-  const d = state.data[0];
-  const roll = d ? d.roll : 0, pitch = d ? d.pitch : 0, yaw = d ? d.yaw : 0;
-
-  ctx.save();
-  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.clip();
-  ctx.translate(cx, cy);
-  ctx.rotate(-roll * Math.PI / 180);
-  const shift = (pitch / 90) * R;
-  ctx.translate(0, shift);
-  ctx.fillStyle = "#123a5e"; ctx.fillRect(-R * 2, -R * 2, R * 4, R * 2);   // 天
-  ctx.fillStyle = "#4a3418"; ctx.fillRect(-R * 2, 0, R * 4, R * 2);        // 地
-  ctx.strokeStyle = "#e6e9ef"; ctx.lineWidth = 2;
-  ctx.beginPath(); ctx.moveTo(-R * 2, 0); ctx.lineTo(R * 2, 0); ctx.stroke();
-  ctx.strokeStyle = "rgba(230,233,239,.35)"; ctx.lineWidth = 1;
-  for (const p of [-60, -45, -30, -15, 15, 30, 45, 60]) {
-    const y = -(p / 90) * R;
-    const w = (p % 30 === 0) ? R * 0.30 : R * 0.16;
-    ctx.beginPath(); ctx.moveTo(-w, y); ctx.lineTo(w, y); ctx.stroke();
-  }
-  ctx.restore();
-
-  ctx.strokeStyle = "#2a2f3a"; ctx.lineWidth = 3;
-  ctx.beginPath(); ctx.arc(cx, cy, R, 0, Math.PI * 2); ctx.stroke();
-
-  // roll 刻度与指针
-  ctx.strokeStyle = "#8b93a3"; ctx.lineWidth = 1.5;
-  for (const a of [-60, -45, -30, -20, -10, 0, 10, 20, 30, 45, 60]) {
-    const rad = (a - 90) * Math.PI / 180;
-    const len = (a % 30 === 0) ? 11 : 6;
-    ctx.beginPath();
-    ctx.moveTo(cx + Math.cos(rad) * R, cy + Math.sin(rad) * R);
-    ctx.lineTo(cx + Math.cos(rad) * (R + len), cy + Math.sin(rad) * (R + len));
-    ctx.stroke();
-  }
-  const pr = (-roll - 90) * Math.PI / 180;
-  ctx.fillStyle = "#ff6b81";
-  ctx.beginPath();
-  ctx.moveTo(cx + Math.cos(pr) * (R + 2), cy + Math.sin(pr) * (R + 2));
-  ctx.lineTo(cx + Math.cos(pr - 0.05) * (R + 14), cy + Math.sin(pr - 0.05) * (R + 14));
-  ctx.lineTo(cx + Math.cos(pr + 0.05) * (R + 14), cy + Math.sin(pr + 0.05) * (R + 14));
-  ctx.closePath(); ctx.fill();
-
-  // 固定飞机符号
-  ctx.strokeStyle = "#ffd166"; ctx.lineWidth = 2.5;
-  ctx.beginPath();
-  ctx.moveTo(cx - R * 0.42, cy); ctx.lineTo(cx - R * 0.14, cy);
-  ctx.moveTo(cx + R * 0.14, cy); ctx.lineTo(cx + R * 0.42, cy);
-  ctx.moveTo(cx, cy - 6); ctx.lineTo(cx, cy + 6);
-  ctx.stroke();
-
-  // 航向带
-  const ty = H - 20;
-  ctx.fillStyle = "#0a0c10"; ctx.fillRect(0, ty - 13, W, 26);
-  ctx.strokeStyle = "#2a2f3a"; ctx.strokeRect(0.5, ty - 13.5, W - 1, 26);
-  ctx.font = "10px ui-monospace, monospace"; ctx.textAlign = "center";
-  const pxPerDeg = W / 90;
-  for (let a = -180; a <= 540; a += 10) {
-    let rel = ((a - yaw + 540) % 360) - 180;
-    const x = cx + rel * pxPerDeg;
-    if (x < -20 || x > W + 20) continue;
-    const major = ((a % 30) + 360) % 360 === 0;
-    ctx.strokeStyle = major ? "#8b93a3" : "#3a4150";
-    ctx.beginPath(); ctx.moveTo(x, ty - 10); ctx.lineTo(x, ty - (major ? 3 : 6)); ctx.stroke();
-    if (major) {
-      ctx.fillStyle = "#8b93a3";
-      const lbl = ((a % 360) + 360) % 360;
-      ctx.fillText(String(lbl), x, ty + 9);
-    }
-  }
-  ctx.fillStyle = "#4ea1ff";
-  ctx.beginPath();
-  ctx.moveTo(cx, ty - 13); ctx.lineTo(cx - 5, ty - 20); ctx.lineTo(cx + 5, ty - 20);
-  ctx.closePath(); ctx.fill();
-  ctx.fillStyle = "#e6e9ef"; ctx.font = "11px ui-monospace, monospace";
-  ctx.fillText(fmt(yaw, 1) + "°", cx, ty - 24);
-}
-
-/* ---------- 曲线 ---------- */
-function drawChart() {
-  const cv = $("chart"), ctx = cv.getContext("2d");
-  const W = cv.width, H = cv.height;
-  ctx.clearRect(0, 0, W, H);
-  const ch = parseInt($("chartCh").value, 10);
-  const h = state.hist[ch];
-
-  ctx.strokeStyle = "#1b1f27"; ctx.lineWidth = 1;
-  for (let g = 1; g < 6; g++) {
-    const y = (H / 6) * g;
-    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(W, y); ctx.stroke();
-  }
-
-  if (h.length < 2) {
-    ctx.fillStyle = "#8b93a3"; ctx.font = "12px ui-monospace, monospace";
-    ctx.textAlign = "center";
-    ctx.fillText("等待数据…", W / 2, H / 2);
-    $("chartRange").textContent = "—";
-    return;
-  }
-
-  // 左轴 ±180°，右轴连续偏航自适应
-  let tMin = Infinity, tMax = -Infinity;
-  for (const r of h) { if (r.total < tMin) tMin = r.total; if (r.total > tMax) tMax = r.total; }
-  if (!isFinite(tMin) || !isFinite(tMax)) { tMin = -1; tMax = 1; }
-  if (tMax - tMin < 1e-3) { const m = (tMax + tMin) / 2; tMin = m - 0.5; tMax = m + 0.5; }
-  const tPad = (tMax - tMin) * 0.08; tMin -= tPad; tMax += tPad;
-
-  const xOf = (i) => (i / (h.length - 1)) * W;
-  const yAng = (v) => H / 2 - (Math.max(-180, Math.min(180, v)) / 180) * (H / 2 - 6);
-  const yTot = (v) => H - 6 - ((v - tMin) / (tMax - tMin)) * (H - 12);
-
-  const series = [
-    { get: (r) => r.total, y: yTot, color: "#8b93a3", dash: [4, 3] },
-    { get: (r) => r.yaw,   y: yAng, color: "#3ddc84", dash: [] },
-    { get: (r) => r.pitch, y: yAng, color: "#4ea1ff", dash: [] },
-    { get: (r) => r.roll,  y: yAng, color: "#ff6b81", dash: [] },
-  ];
-  for (const s of series) {
-    ctx.strokeStyle = s.color; ctx.lineWidth = s.dash.length ? 1.2 : 1.6;
-    ctx.setLineDash(s.dash);
-    ctx.beginPath();
-    for (let i = 0; i < h.length; i++) {
-      const x = xOf(i), y = s.y(s.get(h[i]));
-      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
-    }
-    ctx.stroke();
-  }
-  ctx.setLineDash([]);
-
-  ctx.strokeStyle = "#2a2f3a";
-  ctx.beginPath(); ctx.moveTo(0, H / 2); ctx.lineTo(W, H / 2); ctx.stroke();
-
-  ctx.fillStyle = "#8b93a3"; ctx.font = "10px ui-monospace, monospace";
-  ctx.textAlign = "left";
-  ctx.fillText("±180°", 4, 12);
-  ctx.textAlign = "right";
-  ctx.fillText(tMax.toFixed(1) + "°", W - 4, 12);
-  ctx.fillText(tMin.toFixed(1) + "°", W - 4, H - 4);
-  $("chartRange").textContent = CH_NAME[ch] + " · " + h.length + " 点 · 右轴 " +
-    tMin.toFixed(1) + "…" + tMax.toFixed(1) + "°";
-}
-
-/* ---------- 多圈测试 ---------- */
-/* Snapshot ALL THREE channels on one click. Comparing them is only meaningful
-   if they were sampled at the same instant: drift accumulates with time, so
-   marking start and end separately per channel compares three different time
-   windows and the numbers cannot be combined. That is what produced the
-   impossible result where the fused channel read 0.9 deg while its two inputs
-   read only 0.1 and 0.6 -- a convex weighted result cannot leave the range of
-   what it combines, so the three figures simply were not measured over the same span. */
-function markStart() {
-  const missing = [0, 1, 2].filter((ch) => !state.data[ch]);
-  if (missing.length) {
-    log("尚无 " + missing.map((c) => CH_NAME[c]).join("、") + " 数据，无法记起点", "w");
-    return;
-  }
-  /* Snapshot all three channels plus their sample counts. The base-weight
-     reference only makes sense if all three integrated over the same elapsed
-     time; a channel that falls behind has a different time base. */
-  state.markStart = {
-    t: performance.now(),
-    totals: [0, 1, 2].map((c) => state.data[c].total),
-    ovAtStart: [0, 1, 2].map((c) => state.overrange[c]),
-    samples: [0, 1, 2].map((c) => state.sampleCount[c]),
-    diverged: state.diverged,
+  const state = {
+    bmi: { r: 0, p: 0, y: 0, t: 0, s: 0, seen: false },
+    lsm: { r: 0, p: 0, y: 0, t: 0, s: 0, seen: false },
   };
 
-  $("mtErr").textContent = "已记起点";
-  $("mtIdent").textContent = "—";
-  $("mtIdent").style.color = "";
-  log("记起点 融合=" + state.data[0].total.toFixed(3) +
-      "° BMI=" + state.data[1].total.toFixed(3) +
-      "° LSM=" + state.data[2].total.toFixed(3) + "°");
-}
+  const MAX_HIST = 500;
+  const hist = {
+    br: [], bp: [], by: [], bt: [],
+    lr: [], lp: [], ly: [], lt: [],
+  };
+  const hiddenSeries = new Set();
+  let hoverX = null;
 
-/* Identity tolerance. The firmware uses a 20/80 base confidence split and
-   adapts it from the current rate innovations, so the base-weight identity is
-   a diagnostic reference rather than an exact equality. The compared value is
-   also Euler yaw extracted from independent quaternions, which is nonlinear. */
-function identityResidual(fe, be, le) {
-  return fe - (0.2 * be + 0.8 * le);
-}
-function identityTolerance(be, le) {
-  const mag = Math.max(Math.abs(be), Math.abs(le));
-  return 0.05 + 0.15 * mag;
-}
+  // 3D camera orbit
+  let camYaw = -0.58, camPitch = 0.42;
+  let dragging = false, dragX = 0, dragY = 0;
 
-function markEnd() {
-  const st = state.markStart;
-  if (!st) { log("请先记起点", "w"); return; }
+  // Multi-turn markers
+  let mtStart = null;
 
-  const trueDeg = parseFloat($("mtTrue").value);
-  if (!isFinite(trueDeg) || trueDeg === 0) { log("真实转角无效", "w"); return; }
-
-  const rows = [];
-  for (let c = 0; c < 3; c++) {
-    const d = state.data[c];
-    if (!d) continue;
-    const start = st.totals[c];
-    const travelled = d.total - start;
-    const err = travelled - trueDeg;
-    const invalid = state.overrange[c] && !st.ovAtStart[c];
-    rows.push({
-      ch: c, start, end: d.total, travelled, err,
-      ppm: (err / trueDeg) * 1e6,
-      scale: trueDeg / (trueDeg + err),
-      invalid,
-      samples: state.sampleCount[c] - st.samples[c],
-    });
-  }
-  if (rows.length !== 3) { log("通道数据不全，无法比较", "w"); return; }
-
-  const byCh = {};
-  rows.forEach((r) => { byCh[r.ch] = r; });
-  const fe = byCh[0].err, be = byCh[1].err, le = byCh[2].err;
-  const residual = identityResidual(fe, be, le);
-  const tol = identityTolerance(be, le);
-  const lo = Math.min(be, le), hi = Math.max(be, le);
-  const outside = fe < lo - tol || fe > hi + tol;
-  const identOk = Math.abs(residual) <= tol && !outside;
-
-  const divergeDelta = state.diverged - st.diverged;
-  /* While the channels disagree badly the fused output is one sensor alone,
-     not their adaptive blend, so the base-weight identity does not hold by design.
-     Reporting "identity failed" then would be misleading: it would look like a
-     bug when it is the degradation working. Flag it as not-applicable instead. */
-  const identNa = divergeDelta > 0;
-  const group = { rows, residual, tol, identOk: identNa ? null : identOk,
-                  outside, divergeDelta, trueDeg };
-  state.turns.push(group);
-  renderTurns();
-
-  const worst = rows.reduce((a, b) => (Math.abs(b.err) > Math.abs(a.err) ? b : a));
-  $("mtErr").textContent = rows.map((r) =>
-    CH_NAME[r.ch][0] + " " + r.err.toFixed(3)).join("  ");
-  $("mtErr").style.color = Math.abs(worst.err) <= 0.2 ? "var(--ok)" : "var(--warn)";
-
-  if (identNa) {
-    $("mtIdent").textContent = "不适用（期间降级 " + divergeDelta + " 帧）";
-    $("mtIdent").style.color = "var(--warn)";
-  } else {
-    $("mtIdent").textContent = identOk
-      ? ("成立 (残差 " + residual.toFixed(3) + "°, 容差 ±" + tol.toFixed(3) + "°)")
-      : ("不成立 (残差 " + residual.toFixed(3) + "°, 容差 ±" + tol.toFixed(3) + "°)");
-    $("mtIdent").style.color = identOk ? "var(--ok)" : "var(--bad)";
+  // ---- Logging ----
+  function addLog(text, cls = '') {
+    const box = $('logBox');
+    const now = new Date();
+    const ts = now.toTimeString().slice(0, 8);
+    const div = document.createElement('div');
+    div.innerHTML = `<span class="ts">[${ts}]</span><span class="${cls}">${text.replace(/</g, '&lt;')}</span>`;
+    box.appendChild(div);
+    if (box.childNodes.length > 200) box.removeChild(box.firstChild);
+    box.scrollTop = box.scrollHeight;
   }
 
-  rows.forEach((r) => {
-    log((r.invalid ? "⚠ 作废: " : "") + CH_NAME[r.ch] + " 转角 " +
-        r.travelled.toFixed(2) + "° 误差 " + r.err.toFixed(3) + "° (" +
-        r.ppm.toFixed(0) + " ppm) 样本 " + r.samples,
-        r.invalid ? "e" : (Math.abs(r.err) <= 0.2 ? "g" : ""));
-  });
-  if (identNa) {
-    log("期间融合通道有 " + divergeDelta + " 帧因两路分歧过大而降级为单传感器，" +
-        "此时融合不是两路平均，恒等式本就不成立，不作判定。", "w");
-  } else if (!identOk) {
-    log("基准权重参考不成立: 融合 " + fe.toFixed(3) + "° 但 0.2×BMI " + be.toFixed(3) +
-        " + 0.8×LSM " + le.toFixed(3) + " = " + (0.2 * be + 0.8 * le).toFixed(3) +
-        "°。融合误差应落在 [" + lo.toFixed(3) + ", " + hi.toFixed(3) + "] 内。", "e");
-    if (outside) {
-      log("融合值超出了两路范围 —— 三路的时间基准不一致，这些误差不能互相比较。", "e");
+  // ---- Binary + ASCII Stream Parser (for Web Serial mode) ----
+  let rxBuf = new Uint8Array(0);
+  let asciiBuf = '';
+  function feedBytes(chunk) {
+    const merged = new Uint8Array(rxBuf.length + chunk.length);
+    merged.set(rxBuf, 0);
+    merged.set(chunk, rxBuf.length);
+    let i = 0;
+    while (i < merged.length) {
+      if (merged[i] === 0x5A) {
+        if (i + 1 >= merged.length) break;
+        if (merged[i + 1] === 0xA5) {
+          if (i + 23 > merged.length) break;
+          let sum = 0;
+          for (let k = 0; k < 20; k++) sum += merged[i + k];
+          if ((sum & 0xFF) === merged[i + 20] && merged[i + 21] === 0x0D && merged[i + 22] === 0x0A) {
+            const dv = new DataView(merged.buffer, merged.byteOffset + i + 3, 16);
+            handleFrame({
+              ch: merged[i + 2],
+              roll: dv.getFloat32(0, true),
+              pitch: dv.getFloat32(4, true),
+              yaw: dv.getFloat32(8, true),
+              total: dv.getFloat32(12, true),
+              status: merged[i + 19],
+            });
+            i += 23;
+            continue;
+          } else {
+            badChecksums++;
+            i++;
+            continue;
+          }
+        }
+      }
+      const b = merged[i++];
+      if (b === 0x0A) {
+        const line = asciiBuf.trim();
+        if (line) addLog(line);
+        asciiBuf = '';
+      } else if (b >= 0x20 && b <= 0x7E) {
+        asciiBuf += String.fromCharCode(b);
+        if (asciiBuf.length > 220) asciiBuf = '';
+      }
     }
-    const uneven = rows.filter((r) =>
-      Math.abs(r.samples - rows[0].samples) > rows[0].samples * 0.02);
-    if (uneven.length) {
-      log("各通道接收帧数差异超过 2%: " +
-          rows.map((r) => CH_NAME[r.ch] + "=" + r.samples).join(" ") +
-          "。帧数不同即时间基准不同，误差不可互相比较。", "w");
-    }
-  } else {
-    log("基准权重参考接近: 融合 " + fe.toFixed(3) + "° ≈ 0.2×" + be.toFixed(3) +
-        " + 0.8×" + le.toFixed(3) + " = " + (0.2 * be + 0.8 * le).toFixed(3) + "°", "g");
+    rxBuf = merged.slice(i);
   }
-  state.markStart = null;
-}
 
-function renderTurns() {
-  const tb = $("turnsTable").querySelector("tbody");
-  tb.innerHTML = "";
-  state.turns.forEach((g, gi) => {
-    g.rows.forEach((t, ri) => {
-      const tr = document.createElement("tr");
-      const good = Math.abs(t.err) <= 0.2;
-      const cells = [
-        ri === 0 ? String(gi + 1) : "",
-        CH_NAME[t.ch], t.start.toFixed(2), t.end.toFixed(2),
-        t.travelled.toFixed(2), t.err.toFixed(3), t.ppm.toFixed(0),
-        t.invalid ? "—" : t.scale.toFixed(6),
-        t.invalid ? "作废" : (good ? "达标" : "超标"),
+  function handleFrame(f) {
+    frameCounter++;
+    if (recording) {
+      const dt = ((performance.now() - recT0) / 1000).toFixed(4);
+      csvRows.push(`${dt},${f.ch},${f.roll.toFixed(4)},${f.pitch.toFixed(4)},${f.yaw.toFixed(4)},${f.total.toFixed(4)},${f.status}`);
+    }
+    if (f.ch === 1) {
+      state.bmi = { r: f.roll, p: f.pitch, y: f.yaw, t: f.total, s: f.status, seen: true };
+      if (!paused) {
+        pushHist('br', f.roll); pushHist('bp', f.pitch); pushHist('by', f.yaw); pushHist('bt', f.total);
+      }
+    } else if (f.ch === 2) {
+      state.lsm = { r: f.roll, p: f.pitch, y: f.yaw, t: f.total, s: f.status, seen: true };
+      if (!paused) {
+        pushHist('lr', f.roll); pushHist('lp', f.pitch); pushHist('ly', f.yaw); pushHist('lt', f.total);
+      }
+    }
+  }
+
+  function pushHist(k, v) {
+    const arr = hist[k];
+    arr.push(v);
+    if (arr.length > MAX_HIST) arr.shift();
+  }
+
+  // ---- Bridge Auto-Detection ----
+  async function detectBridge() {
+    if (!location.protocol.startsWith('http')) return;
+    try {
+      const r = await fetch('/api/ports');
+      if (!r.ok) return;
+      const data = await r.json();
+      useBridge = true;
+      $('bridgePortGroup').style.display = 'flex';
+      populatePorts(data.ports || []);
+      addLog(`已连接到本地串口桥接服务 (${data.backend || 'Win32'})`, 'ok');
+    } catch (_) {}
+  }
+
+  function populatePorts(ports) {
+    const sel = $('portSelect');
+    const prev = sel.value;
+    sel.innerHTML = '';
+    if (!ports.length) {
+      const opt = document.createElement('option');
+      opt.value = ''; opt.textContent = '无串口';
+      sel.appendChild(opt);
+      return;
+    }
+    for (const p of ports) {
+      const opt = document.createElement('option');
+      opt.value = p; opt.textContent = p;
+      sel.appendChild(opt);
+    }
+    if (ports.includes(prev)) sel.value = prev;
+  }
+
+  async function refreshPorts() {
+    if (!useBridge) return;
+    try {
+      const r = await fetch('/api/ports');
+      const data = await r.json();
+      populatePorts(data.ports || []);
+    } catch (e) { addLog('刷新串口失败: ' + e.message, 'err'); }
+  }
+
+  // ---- Connect / Disconnect ----
+  function setConnUI(mode, label) {
+    const pill = $('connPill');
+    pill.className = 'pill ' + mode;
+    $('connText').textContent = label;
+  }
+
+  async function toggleConnect() {
+    if (connected) { await disconnectAll(); return; }
+    const baud = parseInt($('baudSelect').value, 10);
+
+    if (useBridge) {
+      const port = $('portSelect').value;
+      if (!port) { addLog('未检测到可用串口，请先插入设备或使用「仿真演示」', 'err'); return; }
+      try {
+        const res = await fetch('/api/connect', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ port, baud }),
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) throw new Error(data.error || '连接失败');
+        sseSource = new EventSource('/api/stream');
+        sseSource.onmessage = ev => {
+          const msg = JSON.parse(ev.data);
+          if (msg.type === 'frame') handleFrame(msg);
+          else if (msg.type === 'log') addLog(msg.text);
+          else if (msg.type === 'err') { addLog('串口异常: ' + msg.text, 'err'); disconnectAll(); }
+          else if (msg.type === 'bad_cs') badChecksums = msg.count;
+        };
+        connected = true;
+        $('btnConnect').textContent = '断开串口';
+        $('btnConnect').className = 'danger';
+        $('btnDemo').disabled = true;
+        setConnUI('ok', `${port} @ ${baud}`);
+        addLog(`已打开 ${port} @ ${baud} 8N1`, 'ok');
+      } catch (e) { addLog('打开串口失败: ' + e.message, 'err'); }
+      return;
+    }
+
+    // Web Serial fallback
+    if (!('serial' in navigator)) {
+      addLog('当前浏览器不支持 Web Serial，请使用 Chrome/Edge 或运行 python tools/vqf_monitor.py', 'err');
+      return;
+    }
+    try {
+      serialPort = await navigator.serial.requestPort();
+      await serialPort.open({ baudRate: baud });
+      connected = true;
+      $('btnConnect').textContent = '断开串口';
+      $('btnConnect').className = 'danger';
+      $('btnDemo').disabled = true;
+      setConnUI('ok', `WebSerial @ ${baud}`);
+      addLog(`Web Serial 已连接 @ ${baud}`, 'ok');
+      serialReader = serialPort.readable.getReader();
+      (async () => {
+        try {
+          while (connected) {
+            const { value, done } = await serialReader.read();
+            if (done) break;
+            if (value) feedBytes(value);
+          }
+        } catch (e) { if (connected) addLog('串口读取中断: ' + e.message, 'err'); }
+        finally { if (connected) disconnectAll(); }
+      })();
+    } catch (e) { addLog('Web Serial 连接取消或失败: ' + e.message, 'err'); }
+  }
+
+  async function disconnectAll() {
+    connected = false;
+    if (demoTimer) { clearInterval(demoTimer); demoTimer = null; }
+    if (sseSource) { sseSource.close(); sseSource = null; }
+    if (useBridge) { fetch('/api/disconnect', { method: 'POST' }).catch(() => {}); }
+    if (serialReader) { try { await serialReader.cancel(); } catch (_) {} serialReader = null; }
+    if (serialPort) { try { await serialPort.close(); } catch (_) {} serialPort = null; }
+    $('btnConnect').textContent = '连接串口';
+    $('btnConnect').className = 'primary';
+    $('btnConnect').disabled = false;
+    $('btnDemo').textContent = '仿真演示';
+    $('btnDemo').className = '';
+    $('btnDemo').disabled = false;
+    setConnUI('', '未连接');
+  }
+
+  function toggleDemo() {
+    if (demoTimer) { disconnectAll(); return; }
+    const t0 = performance.now();
+    connected = true;
+    $('btnDemo').textContent = '停止演示';
+    $('btnDemo').className = 'amber';
+    $('btnConnect').disabled = true;
+    setConnUI('warn', '仿真演示 100Hz');
+    addLog('启动 100 Hz 仿真流（模拟 Pure H7 VQF 双路输出）', 'ok');
+    demoTimer = setInterval(() => {
+      const t = (performance.now() - t0) / 1000;
+      const roll = 24 * Math.sin(0.85 * t) + 0.04 * (Math.random() - 0.5);
+      const pitch = 15 * Math.cos(0.60 * t) + 0.04 * (Math.random() - 0.5);
+      const total = 38 * t + 0.03 * (Math.random() - 0.5);
+      const lsmNoise = 0.015 * (Math.random() - 0.5);
+      const drift = 0.12 * Math.sin(0.4 * t);
+      handleFrame({ ch: 0, roll, pitch, yaw: wrap180(total), total, status: 1 });
+      handleFrame({ ch: 1, roll, pitch, yaw: wrap180(total), total, status: 1 });
+      handleFrame({ ch: 2, roll: roll + drift * 0.5 + lsmNoise, pitch: pitch - drift * 0.3 + lsmNoise, yaw: wrap180(total + drift), total: total + drift, status: 1 });
+    }, 10);
+  }
+
+  function toggleRecord() {
+    if (!recording) {
+      csvRows = ['time_s,ch,roll_deg,pitch_deg,yaw_deg,yaw_total_deg,status'];
+      recT0 = performance.now();
+      recording = true;
+      $('btnRec').textContent = '■ 停止并导出 CSV';
+      $('btnRec').className = 'danger';
+      addLog('开始录制姿态数据...', 'ok');
+    } else {
+      recording = false;
+      $('btnRec').textContent = '● 录制 CSV';
+      $('btnRec').className = '';
+      const blob = new Blob([csvRows.join('\n')], { type: 'text/csv;charset=utf-8' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `groy_vqf_${new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      addLog(`已导出 CSV (${csvRows.length - 1} 行)`, 'ok');
+    }
+  }
+
+  // ---- Series Config & Legend ----
+  function getSeries() {
+    const m = $('plotMode').value;
+    if (m === 'rpy_bmi') return [
+      { id: 'br', name: 'BMI Roll', data: hist.br, color: '#fb7185' },
+      { id: 'bp', name: 'BMI Pitch', data: hist.bp, color: '#34d399' },
+      { id: 'by', name: 'BMI Yaw', data: hist.by, color: '#38bdf8' },
+    ];
+    if (m === 'rpy_lsm') return [
+      { id: 'lr', name: 'LSM Roll', data: hist.lr, color: '#fb7185' },
+      { id: 'lp', name: 'LSM Pitch', data: hist.lp, color: '#34d399' },
+      { id: 'ly', name: 'LSM Yaw', data: hist.ly, color: '#fbbf24' },
+    ];
+    if (m === 'cmp_yaw') return [
+      { id: 'by', name: 'BMI Yaw', data: hist.by, color: '#34d399' },
+      { id: 'ly', name: 'LSM Yaw', data: hist.ly, color: '#fbbf24' },
+    ];
+    return [
+      { id: 'bt', name: 'BMI Total', data: hist.bt, color: '#34d399' },
+      { id: 'lt', name: 'LSM Total', data: hist.lt, color: '#fbbf24' },
+    ];
+  }
+
+  function rebuildLegend() {
+    const bar = $('legendBar');
+    bar.innerHTML = '';
+    for (const s of getSeries()) {
+      const el = document.createElement('div');
+      el.className = 'leg-pill' + (hiddenSeries.has(s.id) ? ' off' : '');
+      el.dataset.sid = s.id;
+      el.innerHTML = `<span class="leg-swatch" style="background:${s.color}"></span><span>${s.name}</span><b id="lv-${s.id}" style="color:${s.color}">—</b>`;
+      el.onclick = () => {
+        if (hiddenSeries.has(s.id)) hiddenSeries.delete(s.id);
+        else hiddenSeries.add(s.id);
+        el.classList.toggle('off', hiddenSeries.has(s.id));
+      };
+      bar.appendChild(el);
+    }
+  }
+
+  // ---- HiDPI Canvas Helper ----
+  function prepCanvas(cv) {
+    const dpr = window.devicePixelRatio || 1;
+    const rect = cv.getBoundingClientRect();
+    const w = Math.max(10, Math.floor(rect.width));
+    const h = Math.max(10, Math.floor(rect.height));
+    if (cv.width !== Math.floor(w * dpr) || cv.height !== Math.floor(h * dpr)) {
+      cv.width = Math.floor(w * dpr);
+      cv.height = Math.floor(h * dpr);
+    }
+    const ctx = cv.getContext('2d');
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    return { ctx, w, h };
+  }
+
+  // ---- Draw 3D Lit PCB Model (Betaflight style) ----
+  function draw3D() {
+    const { ctx, w, h } = prepCanvas($('cv3d'));
+    ctx.clearRect(0, 0, w, h);
+
+    // Subtle radial spotlight
+    const grd = ctx.createRadialGradient(w * 0.5, h * 0.45, 10, w * 0.5, h * 0.5, Math.max(w, h) * 0.65);
+    grd.addColorStop(0, '#0f1826');
+    grd.addColorStop(1, '#05080d');
+    ctx.fillStyle = grd;
+    ctx.fillRect(0, 0, w, h);
+
+    const src = $('vizChannel').value === 'bmi' ? state.bmi : state.lsm;
+    const r = src.r * Math.PI / 180, p = src.p * Math.PI / 180, y = src.y * Math.PI / 180;
+    const cr = Math.cos(r), sr = Math.sin(r);
+    const cp = Math.cos(p), sp = Math.sin(p);
+    const cy = Math.cos(y), sy = Math.sin(y);
+
+    // Body -> World ZYX matrix
+    const R = [
+      [cy * cp, cy * sp * sr - sy * cr, cy * sp * cr + sy * sr],
+      [sy * cp, sy * sp * sr + cy * cr, sy * sp * cr - cy * sr],
+      [-sp,     cp * sr,                cp * cr],
+    ];
+
+    const cY = Math.cos(camYaw), sY = Math.sin(camYaw);
+    const cP = Math.cos(camPitch), sP = Math.sin(camPitch);
+    const scale = Math.min(w, h) * 0.44;
+    const cx = w * 0.5, cyS = h * 0.53;
+
+    function projWorld(x, y0, z) {
+      // Orbit camera transform
+      const rx = cY * x - sY * y0;
+      const ry = sY * x + cY * y0;
+      const vz = cP * ry + sP * z;
+      const vy = -sP * ry + cP * z;
+      const depth = vz + 5.2;
+      const k = scale * 3.8 / Math.max(depth, 0.8);
+      return [cx + rx * k, cyS - vy * k, depth];
+    }
+
+    function toWorld(pt) {
+      return [
+        R[0][0] * pt[0] + R[0][1] * pt[1] + R[0][2] * pt[2],
+        R[1][0] * pt[0] + R[1][1] * pt[1] + R[1][2] * pt[2],
+        R[2][0] * pt[0] + R[2][1] * pt[1] + R[2][2] * pt[2],
       ];
-      cells.forEach((c, k) => {
-        const td = document.createElement("td");
-        td.textContent = c;
-        if (k === 8) td.style.color = t.invalid ? "var(--bad)" : (good ? "var(--ok)" : "var(--warn)");
-        if (k === 5 && !t.invalid) td.style.color = good ? "var(--ok)" : "var(--warn)";
-        tr.appendChild(td);
-      });
-      // identOk === null means "not applicable" (the run included degraded
-      // frames), which must not be painted as a failure.
-      if (ri === 0 && g.identOk === false) tr.style.background = "#2a1218";
-      tb.appendChild(tr);
+    }
+    const projBody = pt => projWorld(...toWorld(pt));
+
+    // Floor perspective grid
+    ctx.strokeStyle = 'rgba(56, 189, 248, 0.08)';
+    ctx.lineWidth = 1;
+    const gz = -1.05;
+    for (let g = -2; g <= 2; g += 0.5) {
+      const a = projWorld(-2, g, gz), b = projWorld(2, g, gz);
+      ctx.beginPath(); ctx.moveTo(a[0], a[1]); ctx.lineTo(b[0], b[1]); ctx.stroke();
+      const c0 = projWorld(g, -2, gz), d0 = projWorld(g, 2, gz);
+      ctx.beginPath(); ctx.moveTo(c0[0], c0[1]); ctx.lineTo(d0[0], d0[1]); ctx.stroke();
+    }
+
+    // PCB Prism
+    const lx = 1.22, ly = 0.82, lz = 0.10;
+    const V = [
+      [-lx,-ly,-lz],[lx,-ly,-lz],[lx,ly,-lz],[-lx,ly,-lz],
+      [-lx,-ly, lz],[lx,-ly, lz],[lx,ly, lz],[-lx,ly, lz],
+    ];
+    const P = V.map(projBody);
+    const light = [0.35, -0.45, 0.82];
+    const faces = [
+      { idx: [4,5,6,7], n: [0,0,1],  base: [16, 62, 102], edge: '#38bdf8' },  // top PCB
+      { idx: [0,3,2,1], n: [0,0,-1], base: [12, 34, 58],  edge: '#1e3a5f' },  // bottom
+      { idx: [1,2,6,5], n: [1,0,0],  base: [22, 130, 96], edge: '#34d399' },  // +X nose
+      { idx: [0,4,7,3], n: [-1,0,0], base: [30, 41, 59],  edge: '#475569' },  // -X tail
+      { idx: [2,3,7,6], n: [0,1,0],  base: [18, 48, 76],  edge: '#2d5a85' },
+      { idx: [0,1,5,4], n: [0,-1,0], base: [18, 48, 76],  edge: '#2d5a85' },
+    ];
+    faces.sort((a, b) => {
+      const da = a.idx.reduce((s, i) => s + P[i][2], 0);
+      const db = b.idx.reduce((s, i) => s + P[i][2], 0);
+      return db - da;
     });
-    const tr = document.createElement("tr");
-    const td = document.createElement("td");
-    td.colSpan = 9;
-    td.style.textAlign = "left";
-    // identOk is null when the check was not applicable (the fused channel was
-    // degraded for part of the run), which must not render as a failure.
-    td.style.color = g.identOk === null ? "var(--warn)"
-      : (g.identOk ? "var(--dim)" : "var(--bad)");
-    td.style.fontSize = "11px";
-    td.textContent = "  恒等式 " +
-      (g.identOk === null ? "不适用" : (g.identOk ? "成立" : "不成立")) +
-      " · 残差 " + g.residual.toFixed(3) + "° (容差 ±" + g.tol.toFixed(3) +
-      "°) · 融合降级 " + g.divergeDelta + " 帧";
-    tr.appendChild(td);
-    tb.appendChild(tr);
-  });
-}
 
-/* ---------- 录制 ---------- */
-function toggleRec() {
-  state.recording = !state.recording;
-  $("btnRec").textContent = state.recording ? "停止录制" : "开始录制";
-  $("btnRec").className = state.recording ? "danger" : "";
-  $("btnCsv").disabled = !state.recording && state.rec.length === 0;
-  if (state.recording) {
-    state.rec = [];
-    log("开始录制");
-  } else {
-    log("停止录制，共 " + state.rec.length + " 行", "g");
-    $("recInfo").textContent = "已录 " + state.rec.length + " 行，可下载 CSV";
+    for (const f of faces) {
+      const wn = toWorld(f.n);
+      const diff = Math.max(0.32, Math.min(1.25, 0.55 + 0.65 * (wn[0]*light[0] + wn[1]*light[1] + wn[2]*light[2])));
+      ctx.beginPath();
+      f.idx.forEach((vi, k) => k ? ctx.lineTo(P[vi][0], P[vi][1]) : ctx.moveTo(P[vi][0], P[vi][1]));
+      ctx.closePath();
+      ctx.fillStyle = `rgb(${Math.round(f.base[0]*diff)},${Math.round(f.base[1]*diff)},${Math.round(f.base[2]*diff)})`;
+      ctx.fill();
+      ctx.strokeStyle = f.edge;
+      ctx.lineWidth = 1.25;
+      ctx.stroke();
+    }
+
+    // Top details (MCU + Nose Arrow + USB-C + LED) if top visible
+    if (toWorld([0,0,1])[2] > -0.15) {
+      // MCU package
+      const cs = 0.28;
+      const chip = [[-cs,-cs,lz+0.01],[cs,-cs,lz+0.01],[cs,cs,lz+0.01],[-cs,cs,lz+0.01]].map(projBody);
+      ctx.beginPath();
+      chip.forEach((pt, k) => k ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1]));
+      ctx.closePath();
+      ctx.fillStyle = '#0a0f18'; ctx.fill();
+      ctx.strokeStyle = '#64748b'; ctx.lineWidth = 1; ctx.stroke();
+
+      // USB-C port at -X
+      const usb = [[-lx,-0.22,lz+0.01],[-lx+0.26,-0.22,lz+0.01],[-lx+0.26,0.22,lz+0.01],[-lx,0.22,lz+0.01]].map(projBody);
+      ctx.beginPath();
+      usb.forEach((pt, k) => k ? ctx.lineTo(pt[0], pt[1]) : ctx.moveTo(pt[0], pt[1]));
+      ctx.closePath();
+      ctx.fillStyle = '#94a3b8'; ctx.fill();
+
+      // Nose direction arrow at +X
+      const ar = [[0.46,-0.22,lz+0.01],[0.98,0,lz+0.01],[0.46,0.22,lz+0.01]].map(projBody);
+      ctx.beginPath();
+      ctx.moveTo(ar[0][0], ar[0][1]); ctx.lineTo(ar[1][0], ar[1][1]); ctx.lineTo(ar[2][0], ar[2][1]);
+      ctx.closePath();
+      ctx.fillStyle = '#34d399'; ctx.fill();
+
+      // Glowing status LED
+      const led = projBody([-0.55, 0.48, lz + 0.02]);
+      ctx.beginPath(); ctx.arc(led[0], led[1], 3.5, 0, Math.PI * 2);
+      ctx.fillStyle = (src.s & 1) ? '#34d399' : '#fbbf24';
+      ctx.shadowColor = ctx.fillStyle; ctx.shadowBlur = 10; ctx.fill(); ctx.shadowBlur = 0;
+    }
+
+    // X/Y/Z axes
+    const o = projBody([0, 0, 0]);
+    for (const [vec, col, lbl] of [
+      [[1.65, 0, 0], '#fb7185', 'X'],
+      [[0, 1.32, 0], '#34d399', 'Y'],
+      [[0, 0, 1.15], '#38bdf8', 'Z'],
+    ]) {
+      const tip = projBody(vec);
+      ctx.beginPath(); ctx.moveTo(o[0], o[1]); ctx.lineTo(tip[0], tip[1]);
+      ctx.strokeStyle = col; ctx.lineWidth = 2; ctx.stroke();
+      ctx.fillStyle = col; ctx.font = 'bold 11px Consolas, monospace';
+      ctx.fillText(lbl, tip[0] + 6, tip[1] + 4);
+    }
   }
-}
 
-function downloadCsv() {
-  if (!state.rec.length) return;
-  const head = "t_s,channel,roll_deg,pitch_deg,yaw_deg,yaw_total_deg,status";
-  const csv = head + "\n" + state.rec.map((r) => r.join(",")).join("\n") + "\n";
-  const url = URL.createObjectURL(new Blob([csv], { type: "text/csv;charset=utf-8" }));
-  const a = document.createElement("a");
-  const d = new Date();
-  const pad = (x) => String(x).padStart(2, "0");
-  a.href = url;
-  a.download = "attitude_" + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
-               "_" + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds()) + ".csv";
-  document.body.appendChild(a); a.click(); a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 2000);
-  log("已下载 CSV：" + state.rec.length + " 行", "g");
-}
+  // ---- Draw Garmin G1000 / QGC Style PFD (Horizon + Heading Tape) ----
+  function drawPFD() {
+    const { ctx, w, h } = prepCanvas($('cvPfd'));
+    ctx.clearRect(0, 0, w, h);
 
-/* ---------- 帧率统计与刷新 ---------- */
-setInterval(() => { state.rate = state.good - state.rateFrames; state.rateFrames = state.good;
-                    $("s-rate").textContent = state.rate + " Hz"; }, 1000);
-setInterval(render, 50);          // 20 fps 显示，够看且不吃 CPU
+    const src = $('vizChannel').value === 'bmi' ? state.bmi : state.lsm;
+    const roll = src.r, pitch = src.p, yaw = src.y;
 
-/* ---------- 绑定 ---------- */
-$("btnConnect").addEventListener("click", connect);
-$("btnDisconnect").addEventListener("click", disconnect);
-$("btnMarkStart").addEventListener("click", markStart);
-$("btnMarkEnd").addEventListener("click", markEnd);
-$("btnClearTurns").addEventListener("click", () => {
-  state.turns = []; state.markStart = null; renderTurns();
-  $("mtErr").textContent = "—"; $("mtErr").style.color = "";
-  log("已清空多圈记录");
-});
-$("btnRec").addEventListener("click", toggleRec);
-$("btnCsv").addEventListener("click", downloadCsv);
+    const tapeH = 30;
+    const hy0 = tapeH + 4;
+    const hh = h - hy0 - 6;
+    const cx = w * 0.5, cy = hy0 + hh * 0.52;
 
-/* 曲线重绘要跟随 canvas 的实际像素尺寸，否则高分屏上会糊 */
-function fitCanvas(cv) {
-  const dpr = window.devicePixelRatio || 1;
-  const r = cv.getBoundingClientRect();
-  cv.width = Math.max(1, Math.round(r.width * dpr));
-  cv.height = Math.max(1, Math.round((cv.id === "chart" ? 210 : 230) * dpr));
-}
-function fitAll() { fitCanvas($("horizon")); fitCanvas($("chart")); }
-window.addEventListener("resize", fitAll);
+    // 1) Artificial Horizon (clipped)
+    ctx.save();
+    ctx.beginPath();
+    ctx.roundRect(8, hy0, w - 16, hh, 8);
+    ctx.clip();
 
-if (!("serial" in navigator)) {
-  $("unsupported").className = "unsupported show";
-  $("btnConnect").disabled = true;
-  log("此浏览器不支持 Web Serial", "e");
-} else {
-  log("就绪。点「连接串口」选择端口（需在用户手势中授权）。", "g");
-  log("固件默认 115200 8N1，每 10 ms 发 3 帧（融合 / BMI / LSM），共 69 字节。");
-}
-fitAll();
-render();
+    ctx.translate(cx, cy);
+    ctx.rotate(-roll * Math.PI / 180);
+    const pxPerDeg = hh / 78;
+    const pyOff = clamp(pitch, -60, 60) * pxPerDeg;
+    const big = Math.max(w, h) * 1.5;
+
+    // Sky gradient
+    const sky = ctx.createLinearGradient(0, -big + pyOff, 0, pyOff);
+    sky.addColorStop(0, '#072447');
+    sky.addColorStop(1, '#15548c');
+    ctx.fillStyle = sky;
+    ctx.fillRect(-big, -big + pyOff, big * 2, big);
+
+    // Ground gradient
+    const gnd = ctx.createLinearGradient(0, pyOff, 0, big + pyOff);
+    gnd.addColorStop(0, '#5a3b22');
+    gnd.addColorStop(1, '#26170c');
+    ctx.fillStyle = gnd;
+    ctx.fillRect(-big, pyOff, big * 2, big);
+
+    // Horizon line
+    ctx.strokeStyle = '#e2e8f0'; ctx.lineWidth = 1.6;
+    ctx.beginPath(); ctx.moveTo(-big, pyOff); ctx.lineTo(big, pyOff); ctx.stroke();
+
+    // Pitch ladder
+    ctx.strokeStyle = 'rgba(226, 232, 240, 0.72)';
+    ctx.fillStyle = 'rgba(226, 232, 240, 0.85)';
+    ctx.font = '10px Consolas, monospace';
+    ctx.lineWidth = 1.2;
+    for (let deg = -40; deg <= 40; deg += 10) {
+      if (deg === 0) continue;
+      const y = pyOff - deg * pxPerDeg;
+      const half = deg % 20 === 0 ? 34 : 20;
+      ctx.beginPath();
+      ctx.moveTo(-half, y); ctx.lineTo(-10, y);
+      ctx.moveTo(10, y); ctx.lineTo(half, y);
+      ctx.stroke();
+      ctx.textAlign = 'right'; ctx.fillText(String(deg), -half - 5, y + 3);
+      ctx.textAlign = 'left';  ctx.fillText(String(deg), half + 5, y + 3);
+    }
+    ctx.restore();
+
+    // Fixed aircraft reticle + bank arc
+    ctx.strokeStyle = '#fbbf24'; ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(cx - 34, cy); ctx.lineTo(cx - 12, cy); ctx.lineTo(cx - 12, cy + 7);
+    ctx.moveTo(cx + 34, cy); ctx.lineTo(cx + 12, cy); ctx.lineTo(cx + 12, cy + 7);
+    ctx.stroke();
+    ctx.fillStyle = '#fbbf24';
+    ctx.beginPath(); ctx.arc(cx, cy, 2.8, 0, Math.PI * 2); ctx.fill();
+
+    // Bank angle readout
+    ctx.fillStyle = 'rgba(8,11,16,0.75)';
+    ctx.fillRect(14, hy0 + hh - 24, 148, 18);
+    ctx.fillStyle = '#e2e8f0'; ctx.font = '10.5px Consolas, monospace'; ctx.textAlign = 'left';
+    ctx.fillText(`R ${fmt(roll,1)}  P ${fmt(pitch,1)}`, 20, hy0 + hh - 11);
+
+    // 2) Top Sliding Compass Heading Tape
+    ctx.fillStyle = '#0b1019';
+    ctx.fillRect(8, 4, w - 16, tapeH - 2);
+    ctx.strokeStyle = 'rgba(148,163,184,0.2)'; ctx.lineWidth = 1;
+    ctx.strokeRect(8, 4, w - 16, tapeH - 2);
+
+    ctx.save();
+    ctx.beginPath(); ctx.rect(8, 4, w - 16, tapeH - 2); ctx.clip();
+    const pxPerYaw = (w - 16) / 120;
+    const hdg = ((yaw % 360) + 360) % 360;
+    const startDeg = Math.floor((hdg - 70) / 10) * 10;
+    ctx.font = '10px Consolas, monospace'; ctx.textAlign = 'center';
+    for (let d = startDeg; d <= hdg + 70; d += 5) {
+      const x = cx + (d - hdg) * pxPerYaw;
+      const major = d % 15 === 0;
+      ctx.strokeStyle = major ? '#94a3b8' : '#334155';
+      ctx.beginPath(); ctx.moveTo(x, tapeH + 2); ctx.lineTo(x, tapeH - (major ? 9 : 5)); ctx.stroke();
+      if (d % 30 === 0) {
+        const nd = ((d % 360) + 360) % 360;
+        const lbl = { 0: 'N', 90: 'E', 180: 'S', 270: 'W' }[nd] || String(nd);
+        ctx.fillStyle = nd === 0 ? '#38bdf8' : '#cbd5e1';
+        ctx.fillText(lbl, x, 16);
+      }
+    }
+    ctx.restore();
+
+    // Center heading pointer box
+    ctx.fillStyle = '#111827'; ctx.strokeStyle = '#38bdf8'; ctx.lineWidth = 1.2;
+    ctx.beginPath(); ctx.roundRect(cx - 28, 6, 56, 18, 4); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#38bdf8'; ctx.font = 'bold 11px Consolas, monospace'; ctx.textAlign = 'center';
+    ctx.fillText(fmt(yaw, 1), cx, 19);
+  }
+
+  // ---- Draw VOFA+ Style Oscilloscope ----
+  function drawChart() {
+    const { ctx, w, h } = prepCanvas($('cvChart'));
+    ctx.clearRect(0, 0, w, h);
+
+    const padL = 52, padR = 16, padT = 16, padB = 24;
+    const pw = w - padL - padR, ph = h - padT - padB;
+    const series = getSeries().filter(s => !hiddenSeries.has(s.id));
+
+    const scaleMode = $('plotScale').value;
+    let ymin = -180, ymax = 180;
+    if ($('plotMode').value === 'cmp_total' || scaleMode === 'auto') {
+      let lo = Infinity, hi = -Infinity;
+      for (const s of series) for (const v of s.data) { if (v < lo) lo = v; if (v > hi) hi = v; }
+      if (!isFinite(lo)) { lo = -10; hi = 10; }
+      const span = Math.max(4, hi - lo);
+      ymin = lo - span * 0.14; ymax = hi + span * 0.14;
+    } else {
+      const m = parseFloat(scaleMode);
+      ymin = -m; ymax = m;
+    }
+
+    // Grid
+    ctx.font = '10px Consolas, monospace';
+    ctx.textAlign = 'right';
+    for (let i = 0; i <= 4; i++) {
+      const val = ymax - (ymax - ymin) * i / 4;
+      const y = padT + ph * i / 4;
+      ctx.strokeStyle = 'rgba(148,163,184,0.09)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, y); ctx.lineTo(padL + pw, y); ctx.stroke();
+      ctx.fillStyle = '#7c8aa3';
+      ctx.fillText(val.toFixed(Math.abs(ymax - ymin) < 25 ? 1 : 0) + '°', padL - 7, y + 3);
+    }
+    if (ymin < 0 && ymax > 0) {
+      const zy = padT + (ymax / (ymax - ymin)) * ph;
+      ctx.strokeStyle = 'rgba(148,163,184,0.24)'; ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(padL, zy); ctx.lineTo(padL + pw, zy); ctx.stroke();
+    }
+    for (let i = 1; i < 6; i++) {
+      const x = padL + pw * i / 6;
+      ctx.strokeStyle = 'rgba(148,163,184,0.05)';
+      ctx.beginPath(); ctx.moveTo(x, padT); ctx.lineTo(x, padT + ph); ctx.stroke();
+    }
+
+    const invSpan = ph / (ymax - ymin);
+    for (const s of series) {
+      const n = s.data.length;
+      if (n < 2) continue;
+      const dx = pw / (MAX_HIST - 1);
+      const xStart = padL + (MAX_HIST - n) * dx;
+
+      // Subtle translucent area fill if <= 2 series
+      if (series.length <= 2) {
+        const g = ctx.createLinearGradient(0, padT, 0, padT + ph);
+        g.addColorStop(0, s.color + '26');
+        g.addColorStop(1, s.color + '00');
+        ctx.beginPath();
+        for (let i = 0; i < n; i++) {
+          const x = xStart + i * dx;
+          const y = clamp(padT + (ymax - s.data[i]) * invSpan, padT, padT + ph);
+          if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+        }
+        ctx.lineTo(xStart + (n - 1) * dx, padT + ph);
+        ctx.lineTo(xStart, padT + ph);
+        ctx.closePath();
+        ctx.fillStyle = g;
+        ctx.fill();
+      }
+
+      // Main crisp trace
+      ctx.beginPath();
+      let lx = 0, ly = 0;
+      for (let i = 0; i < n; i++) {
+        lx = xStart + i * dx;
+        ly = clamp(padT + (ymax - s.data[i]) * invSpan, padT, padT + ph);
+        if (i === 0) ctx.moveTo(lx, ly); else ctx.lineTo(lx, ly);
+      }
+      ctx.strokeStyle = s.color;
+      ctx.lineWidth = 1.9;
+      ctx.lineJoin = 'round';
+      ctx.stroke();
+
+      // Live end dot
+      ctx.beginPath(); ctx.arc(lx, ly, 3.2, 0, Math.PI * 2);
+      ctx.fillStyle = s.color;
+      ctx.shadowColor = s.color; ctx.shadowBlur = 8; ctx.fill(); ctx.shadowBlur = 0;
+    }
+
+    // Hover crosshair
+    if (hoverX !== null && hoverX >= padL && hoverX <= padL + pw) {
+      ctx.strokeStyle = 'rgba(56,189,248,0.45)'; ctx.lineWidth = 1; ctx.setLineDash([3, 3]);
+      ctx.beginPath(); ctx.moveTo(hoverX, padT); ctx.lineTo(hoverX, padT + ph); ctx.stroke();
+      ctx.setLineDash([]);
+      const idxFromRight = Math.round((padL + pw - hoverX) / pw * (MAX_HIST - 1));
+      const parts = [];
+      for (const s of series) {
+        const i = s.data.length - 1 - idxFromRight;
+        if (i >= 0 && i < s.data.length) parts.push(`${s.name}: ${fmt(s.data[i], 2)}`);
+      }
+      if (parts.length) {
+        ctx.fillStyle = '#38bdf8'; ctx.font = '10.5px Consolas, monospace'; ctx.textAlign = 'right';
+        ctx.fillText(parts.join('   '), padL + pw, h - 6);
+      }
+    }
+  }
+
+  // ---- Stats & DOM Updates ----
+  function calcStats(arr) {
+    if (arr.length < 10) return { rms: 0, p2p: 0 };
+    const slice = arr.slice(-150);
+    let mean = 0, lo = Infinity, hi = -Infinity;
+    for (const v of slice) { mean += v; if (v < lo) lo = v; if (v > hi) hi = v; }
+    mean /= slice.length;
+    let sq = 0;
+    for (const v of slice) sq += (v - mean) * (v - mean);
+    return { rms: Math.sqrt(sq / slice.length), p2p: hi - lo };
+  }
+
+  function updateDOM() {
+    const now = performance.now();
+    if (now - lastFpsTime >= 500) {
+      currentHz = frameCounter / ((now - lastFpsTime) / 1000) / 3;
+      frameCounter = 0;
+      lastFpsTime = now;
+      $('fpsText').textContent = `${currentHz.toFixed(0)} Hz · ERR ${badChecksums}`;
+    }
+
+    const b = state.bmi, l = state.lsm;
+    if (b.seen) {
+      $('b-r').textContent = fmt(b.r); $('b-p').textContent = fmt(b.p);
+      $('b-y').textContent = fmt(b.y); $('b-t').textContent = fmt(b.t);
+      const pb = $('pillBmi');
+      if (b.s & 2) { pb.className = 'pill err'; pb.innerHTML = '<span class="dot"></span>REJECTED'; }
+      else if (b.s & 1) { pb.className = 'pill ok'; pb.innerHTML = '<span class="dot"></span>READY'; }
+      else { pb.className = 'pill warn'; pb.innerHTML = '<span class="dot"></span>暖机/零位中'; }
+    }
+    if (l.seen) {
+      $('l-r').textContent = fmt(l.r); $('l-p').textContent = fmt(l.p);
+      $('l-y').textContent = fmt(l.y); $('l-t').textContent = fmt(l.t);
+      const pl = $('pillLsm');
+      if (l.s & 2) { pl.className = 'pill err'; pl.innerHTML = '<span class="dot"></span>REJECTED'; }
+      else if (l.s & 1) { pl.className = 'pill ok'; pl.innerHTML = '<span class="dot"></span>READY'; }
+      else { pl.className = 'pill warn'; pl.innerHTML = '<span class="dot"></span>暖机/零位中'; }
+    }
+    if (b.seen && l.seen) {
+      $('d-r').textContent = fmt(b.r - l.r);
+      $('d-p').textContent = fmt(b.p - l.p);
+      $('d-y').textContent = fmt(wrap180(b.y - l.y));
+      $('d-t').textContent = fmt(b.t - l.t);
+      $('st-abs-diff').textContent = Math.abs(b.t - l.t).toFixed(3) + '°';
+    }
+
+    // Legend live values
+    for (const s of getSeries()) {
+      const el = $('lv-' + s.id);
+      if (el && s.data.length) el.textContent = fmt(s.data[s.data.length - 1], 1);
+    }
+
+    // Noise stats
+    const sb = calcStats(hist.bt), sl = calcStats(hist.lt);
+    if (hist.bt.length >= 10) {
+      $('st-bmi-rms').textContent = sb.rms.toFixed(4) + '°';
+      $('st-lsm-rms').textContent = sl.rms.toFixed(4) + '°';
+      $('st-p2p').textContent = `${sb.p2p.toFixed(2)}° / ${sl.p2p.toFixed(2)}°`;
+    }
+  }
+
+  function renderLoop() {
+    updateDOM();
+    draw3D();
+    drawPFD();
+    drawChart();
+    requestAnimationFrame(renderLoop);
+  }
+
+  // ---- Events ----
+  $('btnConnect').onclick = toggleConnect;
+  $('btnDemo').onclick = toggleDemo;
+  $('btnRec').onclick = toggleRecord;
+  $('btnRefresh').onclick = refreshPorts;
+  $('plotMode').onchange = rebuildLegend;
+  $('btnPause').onclick = () => {
+    paused = !paused;
+    $('btnPause').textContent = paused ? '继续' : '暂停';
+    $('btnPause').className = paused ? 'sm amber' : 'sm';
+  };
+  $('btnClear').onclick = () => { Object.keys(hist).forEach(k => hist[k].length = 0); };
+  $('btnClearLog').onclick = () => { $('logBox').innerHTML = ''; };
+
+  $('btnMtStart').onclick = () => {
+    mtStart = { b: state.bmi.t, l: state.lsm.t };
+    $('mtOut').innerHTML = `起点已锁定：<b>BMI = ${fmt(mtStart.b, 3)}</b> &nbsp;|&nbsp; <b>LSM = ${fmt(mtStart.l, 3)}</b><br>请旋转目标角度后点击「计算误差」。`;
+  };
+  $('btnMtCalc').onclick = () => {
+    if (!mtStart) { $('mtOut').textContent = '请先点击「标记起点」。'; return; }
+    const target = parseFloat($('mtTarget').value) || 360;
+    const db = state.bmi.t - mtStart.b, dl = state.lsm.t - mtStart.l;
+    const tb = Math.abs(db) > 1 ? (target / db).toFixed(5) : '1.00000';
+    const tl = Math.abs(dl) > 1 ? (target / dl).toFixed(5) : '1.00000';
+    $('mtOut').innerHTML =
+      `<span style="color:var(--emerald)">BMI</span>: Δ=<b>${fmt(db,3)}</b> &nbsp;误差=<b>${fmt(db-target,3)}</b> &nbsp;建议 <b>BMI_GYRO_TRIM_Z = ${tb}</b><br>` +
+      `<span style="color:var(--amber)">LSM</span>: Δ=<b>${fmt(dl,3)}</b> &nbsp;误差=<b>${fmt(dl-target,3)}</b> &nbsp;建议 <b>LSM_GYRO_TRIM_Z = ${tl}</b>`;
+  };
+
+  // 3D orbit drag
+  const cv3d = $('cv3d');
+  cv3d.addEventListener('mousedown', e => { dragging = true; dragX = e.clientX; dragY = e.clientY; });
+  window.addEventListener('mouseup', () => { dragging = false; });
+  window.addEventListener('mousemove', e => {
+    if (!dragging) return;
+    camYaw += (e.clientX - dragX) * 0.01;
+    camPitch = clamp(camPitch + (e.clientY - dragY) * 0.01, -1.2, 1.3);
+    dragX = e.clientX; dragY = e.clientY;
+  });
+  cv3d.addEventListener('dblclick', () => { camYaw = -0.58; camPitch = 0.42; });
+
+  // Chart hover
+  const cvChart = $('cvChart');
+  cvChart.addEventListener('mousemove', e => { hoverX = e.clientX - cvChart.getBoundingClientRect().left; });
+  cvChart.addEventListener('mouseleave', () => { hoverX = null; });
+
+  rebuildLegend();
+  detectBridge();
+  addLog('GROY Studio 就绪：可直接连接串口或点击「仿真演示」。');
+  requestAnimationFrame(renderLoop);
+})();
 </script>
 </body>
 </html>
