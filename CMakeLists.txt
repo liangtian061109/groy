@@ -48,18 +48,16 @@ target_sources(${CMAKE_PROJECT_NAME} PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/Core/Src/imu.c
 )
 
-# Standalone IMU layers: BSP -> APP, plus the unmodified upstream Fusion library.
+# Standalone IMU layers: BSP -> APP (including VQF attitude solver).
 file(GLOB_RECURSE IMU_MODULE_SOURCES CONFIGURE_DEPENDS
     "${CMAKE_CURRENT_SOURCE_DIR}/Bsp/*.c"
     "${CMAKE_CURRENT_SOURCE_DIR}/APP/*.c"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/Fusion/*.c"
 )
 target_sources(${CMAKE_PROJECT_NAME} PRIVATE ${IMU_MODULE_SOURCES})
 
 file(GLOB_RECURSE IMU_MODULE_HEADERS
     "${CMAKE_CURRENT_SOURCE_DIR}/Bsp/*.h"
     "${CMAKE_CURRENT_SOURCE_DIR}/APP/*.h"
-    "${CMAKE_CURRENT_SOURCE_DIR}/ThirdParty/Fusion/*.h"
 )
 set(IMU_MODULE_INCLUDE_DIRS "")
 foreach(f ${IMU_MODULE_HEADERS})

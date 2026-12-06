@@ -44,13 +44,13 @@ double GyroApp_GetBmiContinuousYaw(void);
 double GyroApp_GetLsmContinuousYaw(void);
 
 /** The fused solution: the average of the two gyros, integrated by its own
-    AHRS. This is the channel to read for normal use.
+    VQF solver. This is the channel to read for normal use.
 
     Averaging happens on the rates, not on the two quaternions, because that is
     where the independent error lives -- each sensor has its own zero-rate
     offset and its own white noise, and averaging two uncorrelated sources cuts
-    both by sqrt(2). It runs no FusionBias of its own; both inputs are already
-    bias-corrected by their own channel. */
+    both by sqrt(2). It runs no ZARU bias update of its own; both inputs are
+    already bias-corrected by their own channel. */
 void GyroApp_GetFusedEuler(float *roll, float *pitch, float *yaw);
 double GyroApp_GetFusedContinuousYaw(void);
 
@@ -71,10 +71,7 @@ uint8_t GyroApp_IsCalibrated(void);
 
 /** Diagnostic counters. Any of the pointers may be NULL.
     rejected: frames dropped by the corruption step/cross tests.
-    overrange: Fusion overrange recoveries, each of which pins heading to zero
-    for STARTUP_PERIOD (3 s) in the no-magnetometer path. This is the counter
-    that explained the LSM yaw resets, so a rising value means a corrupted
-    frame still got through. */
+    overrange: samples exceeding the sensor's full-scale gyro range. */
 void GyroApp_GetDiagnostics(uint32_t *bmi_updates, uint32_t *lsm_updates,
                             uint32_t *bmi_rejected, uint32_t *lsm_rejected,
                             uint32_t *bmi_overrange, uint32_t *lsm_overrange);
