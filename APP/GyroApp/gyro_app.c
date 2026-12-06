@@ -72,14 +72,19 @@ static uint32_t last_print_ms;
 
 static float sample_period(ImuChannel *ch, uint32_t cycle, uint32_t hclk)
 {
+  int32_t delta;
   float period;
   if (ch->seeded == 0u) {
     ch->seeded = 1u;
     ch->previous_cycle = cycle;
     return SAMPLE_PERIOD_S;
   }
-  period = (float)(uint32_t)(cycle - ch->previous_cycle) / (float)hclk;
+  delta = (int32_t)(cycle - ch->previous_cycle);
+  if (delta <= 0) {
+    return SAMPLE_PERIOD_S;
+  }
   ch->previous_cycle = cycle;
+  period = (float)(uint32_t)delta / (float)hclk;
   if ((period <= 0.0f) || (period > MAX_PERIOD_S)) {
     return SAMPLE_PERIOD_S;
   }
@@ -524,13 +529,17 @@ void GyroApp_Run(void)
 
   if (BSP_IMU_TakeBmiGyroReady(&cycle) != 0u) {
     if (channel_step(&bmi, cycle, hclk) != 0u) {
-      fused_cycle = cycle;
+      if ((fused_pending == 0u) || ((int32_t)(cycle - fused_cycle) > 0)) {
+        fused_cycle = cycle;
+      }
       fused_pending = 1u;
     }
   }
   if (BSP_IMU_TakeLsmGyroReady(&cycle) != 0u) {
     if (channel_step(&lsm, cycle, hclk) != 0u) {
-      fused_cycle = cycle;
+      if ((fused_pending == 0u) || ((int32_t)(cycle - fused_cycle) > 0)) {
+        fused_cycle = cycle;
+      }
       fused_pending = 1u;
     }
   }

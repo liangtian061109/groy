@@ -12,14 +12,18 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import collections
 import http.server
 import json
+import math
 import os
 import queue
 import socketserver
 import struct
 import sys
 import threading
+import time
+import urllib.parse
 import webbrowser
 
 HEADER = b"\x5a\xa5"
@@ -212,7 +216,21 @@ class SerialBridge:
         self.lock = threading.Lock()
         self.ser = None
         self.running = False
+        self.port_name = ""
+        self.baud = 115200
         self.subscribers: list[queue.Queue] = []
+
+        # Live snapshot & ring buffer for agent / script inspection (/api/latest, /api/history)
+        self.latest: dict[str, dict | None] = {"fused": None, "bmi": None, "lsm": None}
+        self.history: collections.deque = collections.deque(maxlen=5000)
+        self.recent_logs: collections.deque = collections.deque(maxlen=60)
+        self.bad_checksums = 0
+        self.total_groups = 0
+        self._pending: dict[int, dict] = {}
+        self._t0 = time.monotonic()
+        self._fps_t = time.monotonic()
+        self._fps_cnt = 0
+        self.hz = 0.0
 
     def subscribe(self) -> queue.Queue:
         q: queue.Queue = queue.Queue(maxsize=1024)
@@ -239,6 +257,75 @@ class SerialBridge:
                 except Exception:
                     pass
 
+    def record_frame(self, f: dict) -> None:
+        ch = f["ch"]
+        now = time.monotonic()
+        t_rel = round(now - self._t0, 4)
+        slim = {
+            "roll": round(f["roll"], 4),
+            "pitch": round(f["pitch"], 4),
+            "yaw": round(f["yaw"], 4),
+            "total": round(f["total"], 4),
+            "status": f["status"],
+        }
+        with self.lock:
+            if ch == 0:
+                self.latest["fused"] = slim
+            elif ch == 1:
+                self.latest["bmi"] = slim
+            elif ch == 2:
+                self.latest["lsm"] = slim
+            self._pending[ch] = slim
+            if ch == 2 and 0 in self._pending and 1 in self._pending:
+                self.history.append(
+                    {
+                        "t": t_rel,
+                        "fused": self._pending[0],
+                        "bmi": self._pending[1],
+                        "lsm": self._pending[2],
+                    }
+                )
+                self._pending.clear()
+                self.total_groups += 1
+                self._fps_cnt += 1
+                dt = now - self._fps_t
+                if dt >= 0.5:
+                    self.hz = round(self._fps_cnt / dt, 1)
+                    self._fps_cnt = 0
+                    self._fps_t = now
+
+    def get_latest_snapshot(self) -> dict:
+        with self.lock:
+            recent = list(self.history)[-100:]
+            rms = {}
+            if len(recent) >= 5:
+                for k in ("fused", "bmi", "lsm"):
+                    vals = [g[k]["total"] for g in recent]
+                    mean = sum(vals) / len(vals)
+                    rms[k] = round(math.sqrt(sum((v - mean) ** 2 for v in vals) / len(vals)), 5)
+            return {
+                "connected": self.running,
+                "port": self.port_name,
+                "baud": self.baud,
+                "hz": self.hz,
+                "total_groups": self.total_groups,
+                "history_len": len(self.history),
+                "bad_checksums": self.bad_checksums,
+                "latest": dict(self.latest),
+                "rms_total_yaw_1s": rms,
+                "recent_logs": list(self.recent_logs)[-20:],
+            }
+
+    def get_history(self, n: int = 200) -> list[dict]:
+        n = max(1, min(5000, n))
+        with self.lock:
+            return list(self.history)[-n:]
+
+    def clear_history(self) -> None:
+        with self.lock:
+            self.history.clear()
+            self._pending.clear()
+
     def connect(self, port: str, baud: int) -> None:
         self.disconnect()
         if HAS_PYSERIAL:
@@ -250,6 +337,15 @@ class SerialBridge:
         with self.lock:
             self.ser = ser
             self.running = True
+            self.port_name = port
+            self.baud = baud
+            self._t0 = time.monotonic()
+            self._fps_t = self._t0
+            self._fps_cnt = 0
+            self.hz = 0.0
+            self.bad_checksums = 0
+            self.history.clear()
+            self._pending.clear()
         threading.Thread(target=self._reader_loop, args=(ser,), daemon=True).start()
 
     def disconnect(self) -> None:
@@ -257,6 +353,7 @@ class SerialBridge:
             self.running = False
             ser = self.ser
             self.ser = None
+            self.hz = 0.0
         if ser is not None:
             try:
                 ser.close()
@@ -277,11 +374,16 @@ class SerialBridge:
                 continue
             frames, lines = parser.feed(chunk)
             for line in lines:
+                with self.lock:
+                    self.recent_logs.append(line)
                 self.broadcast({"type": "log", "text": line})
             for f in frames:
+                self.record_frame(f)
                 self.broadcast(f)
             if parser.bad_checksums != last_bad:
                 last_bad = parser.bad_checksums
+                with self.lock:
+                    self.bad_checksums = last_bad
                 self.broadcast({"type": "bad_cs", "count": last_bad})
 
 
@@ -303,7 +405,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         self.wfile.write(data)
 
     def do_GET(self):
-        if self.path in ("/", "/index.html"):
+        parsed = urllib.parse.urlsplit(self.path)
+        path = parsed.path
+        qs = urllib.parse.parse_qs(parsed.query)
+
+        if path in ("/", "/index.html"):
             with open(HTML_PATH, "rb") as fh:
                 body = fh.read()
             self.send_response(200)
@@ -311,14 +417,39 @@ class Handler(http.server.BaseHTTPRequestHandler):
             self.send_header("Content-Length", str(len(body)))
             self.end_headers()
             self.wfile.write(body)
-        elif self.path == "/api/ports":
+        elif path == "/api/ports":
             self._send_json(
                 {
                     "ports": list_serial_ports(),
                     "backend": "pyserial" if HAS_PYSERIAL else "Win32 kernel32",
                 }
             )
-        elif self.path == "/api/stream":
+        elif path == "/api/latest":
+            self._send_json(BRIDGE.get_latest_snapshot())
+        elif path == "/api/history":
+            try:
+                n = int(qs.get("n", ["200"])[0])
+            except ValueError:
+                n = 200
+            rows = BRIDGE.get_history(n)
+            if qs.get("format", ["json"])[0].lower() == "csv":
+                lines = ["t,f_r,f_p,f_y,f_tot,f_st,b_r,b_p,b_y,b_tot,b_st,l_r,l_p,l_y,l_tot,l_st"]
+                for g in rows:
+                    f, b, l = g["fused"], g["bmi"], g["lsm"]
+                    lines.append(
+                        f"{g['t']},{f['roll']},{f['pitch']},{f['yaw']},{f['total']},{f['status']},"
+                        f"{b['roll']},{b['pitch']},{b['yaw']},{b['total']},{b['status']},"
+                        f"{l['roll']},{l['pitch']},{l['yaw']},{l['total']},{l['status']}"
+                    )
+                body = ("\n".join(lines) + "\n").encode("utf-8")
+                self.send_response(200)
+                self.send_header("Content-Type", "text/csv; charset=utf-8")
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+            else:
+                self._send_json({"count": len(rows), "groups": rows})
+        elif path == "/api/stream":
             self.send_response(200)
             self.send_header("Content-Type", "text/event-stream")
             self.send_header("Cache-Control", "no-cache")
@@ -359,6 +490,9 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 self._send_json({"ok": False, "error": str(exc)}, code=400)
         elif self.path == "/api/disconnect":
             BRIDGE.disconnect()
+            self._send_json({"ok": True})
+        elif self.path == "/api/clear_history":
+            BRIDGE.clear_history()
             self._send_json({"ok": True})
         else:
             self.send_error(404)
