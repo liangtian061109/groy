@@ -416,22 +416,15 @@ uint8_t GyroApp_IsZeroReady(void)
 
 void GyroApp_Init(void)
 {
-  imu_status_t status = {0};
   gyro_raw_t discard_gyro;
   accel_raw_t discard_accel;
 
   BSP_UART_Init();
   BSP_IMU_Init();
-  BSP_IMU_ReadStatus(&status);
 
   channel_init(&bmi, 0u, 0u, BMI_GYRO_TRIM_X, BMI_GYRO_TRIM_Y, BMI_GYRO_TRIM_Z);
   channel_init(&lsm, 1u, 0u, LSM_GYRO_TRIM_X, LSM_GYRO_TRIM_Y, LSM_GYRO_TRIM_Z);
   channel_init(&fused, 0u, 1u, 1.0f, 1.0f, 1.0f);
-
-  printf("\r\n=== Pure H7 VQF Attitude + Dual-IMU Fused ===\r\n");
-  printf("ID BMI_G=0x%02X BMI_A=0x%02X LSM=0x%02X\r\n",
-         status.bmi088_gyro_chip_id, status.bmi088_accel_chip_id,
-         status.lsm_who_am_i);
 
   (void)BSP_IMU_ReadLsmGyro(&discard_gyro);
   (void)BSP_IMU_ReadAccelerometers(NULL, &discard_accel);
@@ -441,17 +434,6 @@ void GyroApp_Init(void)
   (void)calibrate_channel_median(&lsm);
   fused.gyro_calibrated = (uint8_t)((bmi.gyro_calibrated != 0u) || (lsm.gyro_calibrated != 0u));
 
-  printf("CAL BMI=%s offset_mdps=%ld,%ld,%ld\r\n",
-         bmi.gyro_calibrated != 0u ? "OK" : "FAIL",
-         (long)(bmi.gyro_offset[0] * RAD_TO_DEG * 1000.0f),
-         (long)(bmi.gyro_offset[1] * RAD_TO_DEG * 1000.0f),
-         (long)(bmi.gyro_offset[2] * RAD_TO_DEG * 1000.0f));
-  printf("CAL LSM=%s offset_mdps=%ld,%ld,%ld\r\n",
-         lsm.gyro_calibrated != 0u ? "OK" : "FAIL",
-         (long)(lsm.gyro_offset[0] * RAD_TO_DEG * 1000.0f),
-         (long)(lsm.gyro_offset[1] * RAD_TO_DEG * 1000.0f),
-         (long)(lsm.gyro_offset[2] * RAD_TO_DEG * 1000.0f));
-
   BSP_IMU_ClearGyroSyncEvents();
   last_print_ms = HAL_GetTick();
 }
@@ -460,15 +442,7 @@ void GyroApp_Init(void)
 #define FRAME_HEADER_1             0xA5u
 #define FRAME_TAIL_0               0x0Du
 #define FRAME_TAIL_1               0x0Au
-#define FRAME_LENGTH               23u
-#define FRAME_CH_FUSED             0u
-#define FRAME_CH_BMI               1u
-#define FRAME_CH_LSM               2u
-#define FRAME_STATUS_READY         0x01u
-#define FRAME_STATUS_REJECTED      0x02u
-#define FRAME_STATUS_SOURCES_SHIFT 2u
-#define FRAME_STATUS_SOURCES_MASK  0x0Cu
-#define FRAME_STATUS_DIVERGED      0x10u
+#define FRAME_LENGTH               21u
 
 static void frame_put_float(uint8_t *out, float value)
 {
@@ -480,40 +454,23 @@ static void frame_put_float(uint8_t *out, float value)
   out[3] = u.b[3];
 }
 
-static void frame_build(uint8_t *out, uint8_t channel_id, const ImuChannel *ch)
+static void frame_build(uint8_t *out, const ImuChannel *ch)
 {
   uint32_t sum = 0u;
-  uint8_t status = 0u;
-
-  if ((ch->gyro_calibrated != 0u) && (ch->out.zero_ready != 0u)) {
-    status |= FRAME_STATUS_READY;
-  }
-  if (ch->vqf.rejected_count != 0u) {
-    status |= FRAME_STATUS_REJECTED;
-  }
-  if (ch->is_fused != 0u) {
-    status |= (uint8_t)((ch->fused_sources << FRAME_STATUS_SOURCES_SHIFT) &
-                        FRAME_STATUS_SOURCES_MASK);
-    if (ch->fused_diverged != 0u) {
-      status |= FRAME_STATUS_DIVERGED;
-    }
-  }
 
   out[0] = FRAME_HEADER_0;
   out[1] = FRAME_HEADER_1;
-  out[2] = channel_id;
-  frame_put_float(&out[3], ch->out.roll_deg);
-  frame_put_float(&out[7], ch->out.pitch_deg);
-  frame_put_float(&out[11], ch->out.yaw_deg);
-  frame_put_float(&out[15], ch->out.yaw_total_deg);
-  out[19] = status;
+  frame_put_float(&out[2], ch->out.yaw_deg);
+  frame_put_float(&out[6], ch->out.yaw_total_deg);
+  frame_put_float(&out[10], ch->out.pitch_deg);
+  frame_put_float(&out[14], ch->out.roll_deg);
 
-  for (unsigned int i = 0u; i < 20u; i++) {
+  for (unsigned int i = 0u; i < 18u; i++) {
     sum += out[i];
   }
-  out[20] = (uint8_t)(sum & 0xFFu);
-  out[21] = FRAME_TAIL_0;
-  out[22] = FRAME_TAIL_1;
+  out[18] = (uint8_t)(sum & 0xFFu);
+  out[19] = FRAME_TAIL_0;
+  out[20] = FRAME_TAIL_1;
 }
 
 void GyroApp_Run(void)
@@ -523,7 +480,7 @@ void GyroApp_Run(void)
   uint32_t hclk;
   uint32_t now_ms;
   uint8_t fused_pending = 0u;
-  uint8_t frame_tx[FRAME_LENGTH * 3u];
+  uint8_t frame_tx[FRAME_LENGTH];
 
   hclk = HAL_RCC_GetHCLKFreq();
 
@@ -554,9 +511,7 @@ void GyroApp_Run(void)
   }
   last_print_ms = now_ms;
 
-  frame_build(&frame_tx[0u], FRAME_CH_FUSED, &fused);
-  frame_build(&frame_tx[FRAME_LENGTH], FRAME_CH_BMI, &bmi);
-  frame_build(&frame_tx[FRAME_LENGTH * 2u], FRAME_CH_LSM, &lsm);
+  frame_build(&frame_tx[0u], &fused);
   (void)BSP_UART_SendAsync((const char *)frame_tx,
                            (uint16_t)sizeof(frame_tx));
 }
